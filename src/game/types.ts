@@ -44,6 +44,7 @@ export interface GameState {
   claimedMilestones: string[];
   version: number;
   gold: number;
+  autoRecycleDup?: boolean; // 普通重复实物自动回收开关（默认 true：第1只入藏留库，重复只给回收金与碎片不虚增 copies）
   shards: number; // 通用碎片（升星/培养时自动补足专属碎片差额）
   toyShards?: Record<string, number>; // 每款公仔专属碎片（抽重复转化积累，满星后溢出自动转通用碎片）
   prestige: number; // 可用星章

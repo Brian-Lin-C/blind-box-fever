@@ -1068,7 +1068,7 @@ export function App() {
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-[10px] font-black leading-tight">{name}</div>
                       <div className={`mt-1 truncate rounded px-1 py-0.5 text-[9px] font-black leading-tight ${neg ? 'bg-[#e8503a] text-white' : 'bg-emerald-100 text-emerald-800'}`}>
-                        {isBoot ? (r.isViralFake ? `爆款+${formatNum(r.cashDelta)}` : `盗版 ${r.cashDelta}`) : `${['残次','普通','良品','精品','极品'][r.qualityIndex ?? 2]} ${r.cashDelta >= 0 ? '+' : ''}${formatNum(r.cashDelta)}`}
+                        {isBoot ? (r.isViralFake ? `爆款+${formatNum(r.cashDelta)}` : `盗版 ${r.cashDelta}`) : `${['残次','普通','良品','精品','极品'][r.qualityIndex ?? 2]} +${formatNum(r.cashDelta)}`}
                       </div>
                     </div>
                     {(r.starDropped ?? 0) > 0 && <span title="额外获得巡展星章" className="absolute left-1 top-1 z-10 rounded bg-amber-400 px-1 text-[8px] font-black text-amber-950">+{r.starDropped}星章</span>}
@@ -1168,6 +1168,14 @@ export function App() {
             </div>
             
             <button onClick={() => setShowcaseOpen(true)} className="sticker-btn-mint mt-2 w-full rounded-xl py-2 text-xs font-black">整理展柜与上墙</button>
+            <button
+              onClick={() => { commitState({ ...gsRef.current, autoRecycleDup: !(s.autoRecycleDup !== false) }); sfx.click(); }}
+              title="开启时：每款第 1 只公仔留在手里供陈列收藏，多余普通重复款自动折算成回收金与专属碎片（库存只数不虚增）；关闭时：保留所有抽到的普通重复实物只数。图鉴点亮与专属碎片均不受影响。"
+              className={`mt-1.5 flex w-full items-center justify-between rounded-lg border-2 px-2 py-1 text-[10px] font-black transition ${s.autoRecycleDup !== false ? 'border-[#3b2a1e] bg-emerald-100 text-emerald-900' : 'border-[#3b2a1e]/40 bg-[#f4ecdf] text-[#7d6650]'}`}
+            >
+              <span>重复公仔自动回收</span>
+              <span>{s.autoRecycleDup !== false ? '✓ 已开启' : '已关闭（攒实物）'}</span>
+            </button>
           </div>
 
           {/* 品质概率速览（紧凑五连胶囊） */}
@@ -1193,7 +1201,7 @@ export function App() {
                 );
               })}
             </div>
-            <p className="mt-1.5 text-[10px] font-bold text-[#5c4632]">残次扣钱 · 官方极品返约 {((BALANCE.qCashMult[4] ?? 3.4) * 1.1).toFixed(1)} 倍盒价 · 大隐藏必极品</p>
+            <p className="mt-1.5 text-[10px] font-bold text-[#5c4632]">残次小回收 · 官方极品返约 {((BALANCE.qCashMult[4] ?? 3.4) * 1.1).toFixed(1)} 倍盒价 · 大隐藏必极品</p>
           </div>
 
           {/* 巡展声望（新手前期折叠成一行，避免信息轰炸） */}

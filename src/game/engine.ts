@@ -54,6 +54,7 @@ export function createInitialState(fromTalents?: Record<string, number>, prev?: 
     gold: 1200,
     shards: 0,
     toyShards: {},
+    autoRecycleDup: true,
     prestige: prev ? prev.prestige : 0,
     prestigeCount: prev ? prev.prestigeCount : 0,
     runBoxes: 0,
@@ -315,9 +316,9 @@ function rollQualityIndex(s: GameState, ch: Channel): number {
 
 function settleQualityCash(s: GameState, price: number, hotM: number, qi: number, ch: Channel = 'official', autoMode = false, freeTicket = false): number {
   if (freeTicket) return 0; // 免费券盒白拿公仔/碎片/经验，不再返品质现金防套娃
-  // 所有返金加成统一加性合并；自动机享「流水线集采返金」额外 +95% 加性（机器回收效率高，现金流自养）
+  // 所有返金加成统一加性合并；自动机享「流水线集采返金」加性加成（数值见 BALANCE.autoCashBonus，0 表示全渠道同规则）
   const qmBase = BALANCE.qCashMult[qi];
-  let qm = qi === 0 && talentLv(s, 'q1Shield') > 0 ? 0.1 : qmBase;
+  let qm = qi === 0 && talentLv(s, 'q1Shield') > 0 ? 0.2 : qmBase; // 严选质检天赋：残次回收从 8% 提至 20%，均不扣钱
   let bonusPct = 0;
   if (ch === 'official') bonusPct += 0.10;
   if (ch === 'official' && s.promos?.official === 'official_cash') bonusPct += 0.25;
@@ -464,19 +465,22 @@ function settleCoreBox(s: GameState, sid: SeriesId, ch: Channel, preRolledFake: 
   }
 
   const prev = s.toys[toy.id]?.copies ?? 0;
-  const isNew = prev === 0;
-  s.toys[toy.id] = { copies: prev + 1 };
+  // 以永久图鉴是否已点亮判定「首只奖励」，重开/回收后也不会重复刷首抽专属碎片与经验
+  const isNew = !s.unlockedDex[toy.id];
+  // 普通重复实物自动回收（默认开启）：第 1 只入藏留库，多余重复只给回收金与碎片、不虚增 copies；关闭开关则照常累加实物
+  const autoRec = s.autoRecycleDup !== false;
+  s.toys[toy.id] = { copies: autoRec && prev >= 1 ? prev : prev + 1 };
   s.unlockedDex[toy.id] = true;
   const prevQ = s.bestQuality[toy.id] ?? -1;
   const improvedQuality = qi > prevQ;
   if (improvedQuality) s.bestQuality[toy.id] = qi;
   if (toy.rarity === 'SR') s.stats.srPulled += 1;
-  if (qi === 0) s.stats.q1PenaltyCount += 1;
+  if (qi === 0) s.stats.q1PenaltyCount += 1; // 记录残次出现次数（仅统计，不再扣钱）
 
   const basisPrice = pricePaid > 0 ? pricePaid : boxUnitCost(s, sid, ch);
   const cashDelta = settleQualityCash(s, basisPrice, hotM, qi, ch, false, freeTicket);
   s.gold = Math.max(0, s.gold + cashDelta);
-  // 专属碎片：首抽点亮也给足基础专属碎片（立即有进度），重复转化按品相倍率
+  // 专属碎片：首抽点亮给足基础专属碎片（立即有进度），重复按品相倍率
   const baseShard = RARITY_INFO[toy.rarity].shards;
   const dupMult = BALANCE.dupShardMult ?? [0.5, 1.0, 1.5, 2.0, 3.0];
   const shardRaw = Math.max(1, Math.round((isNew ? baseShard : baseShard * (dupMult[qi] ?? 1)) * shardMult));
@@ -486,10 +490,11 @@ function settleCoreBox(s: GameState, sid: SeriesId, ch: Channel, preRolledFake: 
   fillEmptyShelfOnly(s, toy.id);
   addShopXp(s, isNew ? BALANCE.xpNewToy : (improvedQuality ? 14 * xpScale : 3.5 * xpScale), !isNew);
 
-  const label =
-    qi === 0 && talentLv(s, 'q1Shield') === 0
-      ? `残次！倒贴${Math.abs(cashDelta)}金`
-      : `${['残次', '普通', '良品', '精品', '极品'][qi]} ${cashDelta >= 0 ? '+' : ''}${cashDelta}金`;
+  const label = freeTicket
+    ? `${['残次', '普通', '良品', '精品', '极品'][qi]}品相 · 免费盒开出`
+    : qi === 0
+      ? `残次小回收 +${cashDeltaFinal}金`
+      : `${['残次', '普通', '良品', '精品', '极品'][qi]}回收 +${cashDeltaFinal}金`;
 
   return { toy, seriesId: sid, quality, qualityIndex: qi, isNew, improvedQuality, cashDelta: cashDeltaFinal, shardGain, label: shardGain === 0 ? `满星回收 +${cashDeltaFinal}金` : label };
 }
@@ -1088,6 +1093,7 @@ export function loadState(): { state: GameState; report: OfflineReport | null } 
       unlockedDex: { ...(p.unlockedDex ?? {}) },
       starLv: { ...(p.starLv ?? {}) },
       toyShards: { ...(p.toyShards ?? {}) },
+      autoRecycleDup: p.autoRecycleDup !== false,
       promos: { ...randomChannelPromos(), ...(p.promos ?? {}) },
       promoCounter: typeof p.promoCounter === 'number' ? p.promoCounter : 0,
       decorOwned: Array.isArray(p.decorOwned) ? Array.from(new Set([...DEFAULT_DECOR_OWNED, ...p.decorOwned])) : [...DEFAULT_DECOR_OWNED],

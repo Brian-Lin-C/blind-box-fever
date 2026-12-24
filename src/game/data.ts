@@ -276,7 +276,7 @@ export const TALENT_NODES: TalentNode[] = [
   // risk
   { id: 'fakeShield', branch: 'risk', tier: 0, name: '火眼金睛', desc: '非官方渠道的盗版盒概率直接减半', cost: 10, maxLv: 1 },
   { id: 'refundSave', branch: 'risk', tier: 1, name: '砍价退款', desc: '退货止损手续费从 35% 降到 15%', cost: 12, maxLv: 1 },
-  { id: 'q1Shield', branch: 'risk', tier: 2, name: '严选质检', desc: '瑕疵残次品概率减半，且瑕疵不再倒扣钱', cost: 20, maxLv: 1, reqId: 'refundSave' },
+  { id: 'q1Shield', branch: 'risk', tier: 2, name: '严选质检', desc: '残次品相概率减半，且残次小回收从 8% 提升至 20% 盒价', cost: 20, maxLv: 1, reqId: 'refundSave' },
   { id: 'bootJackpot', branch: 'risk', tier: 3, name: '邪神猎奇', desc: '开出盗版邪神时，爆款丑邪神概率从 5% 提升到 22%', cost: 24, maxLv: 1, reqId: 'q1Shield' },
   { id: 'bulkDiscount', branch: 'risk', tier: 4, name: '批发议价', desc: '五连与端盒折扣价额外再打 95 折', cost: 26, maxLv: 2, reqId: 'bootJackpot' },
 ];

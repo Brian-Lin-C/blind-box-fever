@@ -144,7 +144,7 @@ export const FigureShowcaseModal: React.FC<{
                 <div className="mt-0.5 text-sm font-black text-[#d97706]">{'★'.repeat(curStar)} <span className="text-xs text-[#7c6450]">{curStar}/5星</span></div>
               </div>
               <div className="rounded-xl bg-[#f3ead9] p-2.5">
-                <div className="text-[#7d6650]">累计抽到过</div>
+                <div className="text-[#7d6650]">当前持有实物</div>
                 <div className="mt-0.5 text-base font-black tabular text-[#3b2a1e]">{ownedCount} 只</div>
               </div>
               <div className="rounded-xl bg-[#f3ead9] p-2.5">

@@ -139,7 +139,7 @@ export const CeremonyModal: React.FC<CeremonyModalProps> = ({
                         qualityIndex={qi >= 0 ? qi : 2}
                         isNew={r.isNew}
                         valueText={`${r.cashDelta >= 0 ? '+' : ''}${formatNum(r.cashDelta)}金`}
-                        footerText={r.isNew ? '新图鉴点亮' : r.cashDelta < 0 ? '残次倒贴钱' : '返金入账'}
+                        footerText={r.isNew ? '新图鉴点亮' : '回收金入账'}
                       />
                     ) : null}
                   </motion.div>
