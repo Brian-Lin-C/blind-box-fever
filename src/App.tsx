@@ -58,6 +58,8 @@ import {
   refundFeePreview,
   buyUpgrade,
   claimSupply,
+  buySupplyPack,
+  supplyPackCost,
   tickTimers,
   shelfGps,
   wallCapacity,
@@ -460,7 +462,10 @@ export function App() {
             machImg1Ref.current = out.result.toy ? toyImgUrl(out.result.toy.id) : bootlegImgUrl(out.result.bootlegId ?? 'boot_1');
             autoPopsBufferRef.current.unshift(out.result);
             if (out.result.toy?.rarity === 'SE') {
-              enqueueSpecials([out.result], { channelName: '自动开盒机' });
+              // 自动机出货不打断玩家操作：金色横幅+礼花庆祝；手动开出的隐藏/假才弹全屏页
+              showBanner(`自动机喜提大隐藏 · ${out.result.toy.name}！`, `头彩 +${formatNum(out.result.cashDelta)} 金已入账`, '#ffd84d');
+              sfx.seFanfare();
+              emitFx({ type: 'confetti', count: 70 });
             } else {
               sfx.machineTick();
             }
@@ -482,7 +487,8 @@ export function App() {
             machImg2Ref.current = out.result.toy ? toyImgUrl(out.result.toy.id) : bootlegImgUrl(out.result.bootlegId ?? 'boot_1');
             autoPopsBufferRef.current.unshift(out.result);
             if (out.result.toy?.rarity === 'SE') {
-              enqueueSpecials([out.result], { channelName: '2号开盒机' });
+              showBanner(`2号机喜提大隐藏 · ${out.result.toy.name}！`, `头彩 +${formatNum(out.result.cashDelta)} 金已入账`, '#ffd84d');
+              emitFx({ type: 'confetti', count: 70 });
             }
           }
           if (autoAcc2Ref.current > intSec * 1000 * 2) autoAcc2Ref.current = 0;
@@ -1079,7 +1085,7 @@ export function App() {
         </section>
 
         {/* 右栏 */}
-        <aside className="flex min-h-0 flex-col gap-2 overflow-y-auto px-0.5 pb-2 pt-0.5">
+        <aside className="flex min-h-0 flex-col gap-1.5 overflow-y-auto px-0.5 pb-1.5 pt-0.5">
           <OnboardQuestCard
             gameState={gameState}
             onboard={onboard}
@@ -1097,7 +1103,7 @@ export function App() {
               <img src={boxImgUrl(s.hotSeries)} alt="" className="h-10 w-10 object-contain" />
               <div>
                 <div className="text-sm font-black">{SERIES_MAP[s.hotSeries].name}系列</div>
-                <div className="text-[10px] font-bold text-[#7c5a1c]">该系列开盒返金与头彩 ×{talentLv(s, 'hotBoost') > 0 ? 3 : 2}！</div>
+                <div className="text-[10px] font-bold text-[#7c5a1c]">该系列品级返金 ×{talentLv(s, 'hotBoost') > 0 ? 3 : 2}！</div>
               </div>
             </div>
           </div>
@@ -1189,6 +1195,23 @@ export function App() {
               className={`mt-2 w-full rounded-xl py-2 text-xs font-black ${supplyRemainSec > 0 ? 'sticker-btn' : 'sticker-btn-mint'}`}
             >
               {supplyRemainSec > 0 ? `冷却中（${supplyRemainSec}s）` : '免费领取现金 + 免费盲盒'}
+            </button>
+            <button
+              disabled={s.gold < supplyPackCost(s, curSid)}
+              onClick={() => {
+                const ns = buySupplyPack(gsRef.current, curSid);
+                if (ns) {
+                  commitState(ns);
+                  refreshAllOffers(ns, curSid);
+                  sfx.coin();
+                  emitFx({ type: 'coins', count: 14 });
+                  notify(`加购成功：+3 张「${SERIES_MAP[curSid].name}」免费券与升星碎片已到账`);
+                }
+              }}
+              title={`花现金购买补给箱（无冷却，后期现金回收出口）：+3 张当前选中系列免费券 + ${Math.round(30 * (curSid === 'forest' ? 1 : curSid === 'ocean' ? 1.6 : curSid === 'sweet' ? 2.4 : curSid === 'magma' ? 3.5 : curSid === 'astral' ? 5 : 8))} 碎片`}
+              className={`mt-1.5 w-full rounded-lg py-1.5 text-[11px] font-black ${s.gold >= supplyPackCost(s, curSid) ? 'sticker-btn' : 'sticker-btn'}`}
+            >
+              金币加购：{formatNum(supplyPackCost(s, curSid))}金 → +3免费券+碎片
             </button>
           </div>
         </aside>
@@ -1287,7 +1310,7 @@ export function App() {
               setActiveSeries('forest');
               refreshAllOffers(ns, 'forest');
               emitFx({ type: 'confetti', count: 160 });
-              showBanner('挑战周目开启！', '图鉴、天赋、满星升星与碎片全部保留，重新滚雪球赚更多星章', '#e9d5ff');
+              showBanner('挑战周目开启！', '图鉴、满星升星与碎片全部保留；重开后靠升级和收集继续拿星章', '#e9d5ff');
             }
           }}
           onClose={() => setPrestigeOpen(false)}

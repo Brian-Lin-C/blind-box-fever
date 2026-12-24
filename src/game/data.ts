@@ -27,6 +27,13 @@ export interface BalanceShape {
   xpLevelGrowth: number;
   xpNewToy: number;
   xpBoxSoftCapPerMin: number;
+  xpLinearAfterLv?: number;
+  xpLinearStep?: number;
+  xpNeedTable?: number[];
+  spCashGood?: number;
+  spCashGreat?: number;
+  shadyStarDropRate?: number;
+  shadyStarPromoRate?: number;
   xpUpgradeDone: number;
   xpNewBootleg?: number;
   xpImprovedQuality?: number;
@@ -47,12 +54,12 @@ export const SERIES_MAP: Record<SeriesId, SeriesDef> = Object.fromEntries(
 export const SERIES_ORDER: SeriesId[] = SERIES_LIST.map((s) => s.id as SeriesId);
 
 export const SE_BASE_BY_ID: Record<SeriesId, number> = {
-  forest: 0.006,
-  ocean: 0.008,
-  sweet: 0.009,
-  magma: 0.01,
-  astral: 0.012,
-  cyber: 0.014,
+  forest: 0.0055,
+  ocean: 0.006,
+  sweet: 0.0065,
+  magma: 0.007,
+  astral: 0.0075,
+  cyber: 0.008,
 };
 
 export const SERIES_SHARD_MULT_BY_ID: Record<SeriesId, number> = {
@@ -145,9 +152,9 @@ export function randomChannelPromos(): Record<Channel, string> {
 }
 
 export const CHANNEL_INFO: Record<Channel, { name: string; short: string; desc: string }> = {
-  official: { name: '官方旗舰', short: '官方', desc: '原价正品 · 0%盗版 · 品质标准' },
-  wholesale: { name: '折扣批发', short: '批发', desc: '8折 · 4%盗版 · 品质标准' },
-  shady: { name: '路边奸商', short: '奸商', desc: '5折半价 · 高盗版率 · 瑕疵偏多' },
+  official: { name: '官方旗舰', short: '官方', desc: '原价 · 0%盗版 · 品级返金+10%' },
+  wholesale: { name: '折扣批发', short: '批发', desc: '8折 · 4%假 · 碎片+50%' },
+  shady: { name: '路边奸商', short: '奸商', desc: '5折 · 高假 · 2%掉星章+猎奇邪神' },
 };
 
 export interface UpgradeDef {
@@ -216,10 +223,12 @@ export function autoIntervalSec(lv: number): number {
 export const MAX_SHOP_LEVEL = 99;
 
 export function shopXpNeeded(lv: number): number {
-  if (lv <= 30) return BALANCE.xpPerLevelBase * Math.pow(BALANCE.xpLevelGrowth, lv - 1);
-  // 30 级以后改温和递增，保证不重开主线也能一路稳定升阶拿星章
-  const base30 = BALANCE.xpPerLevelBase * Math.pow(BALANCE.xpLevelGrowth, 29);
-  return base30 + (lv - 30) * 900;
+  const t = BALANCE.xpNeedTable;
+  if (t && t.length > 0) {
+    if (lv - 1 < t.length) return t[lv - 1];
+    return t[t.length - 1] + (lv - t.length) * 60;
+  }
+  return BALANCE.xpPerLevelBase * Math.pow(BALANCE.xpLevelGrowth, lv - 1);
 }
 
 export interface TalentNode {

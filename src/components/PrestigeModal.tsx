@@ -116,7 +116,7 @@ export const PrestigeModal: React.FC<{
               <div className="max-w-xl text-xs font-semibold leading-relaxed text-[#5c4632]">
                 <p className="font-black text-[#3b2a1e]">喜欢从零开始滚雪球、挑战更快通关的玩家可以自选开启：</p>
                 <p className="mt-1"><b className="text-emerald-700">保留不动：</b>已点亮图鉴、全部星章天赋、<b>碎片升星等级（满星卡不没收）</b>、全部碎片、大隐藏必中券、邪神黑历史。</p>
-                <p className="mt-0.5"><b className="text-rose-700">重新挑战：</b>店长等级回到 Lv.1、本轮现金与设备升级清零（下轮升级照拿星章），立即结算额外奖励 <b className="text-purple-700">+{preview.total} 星章</b>。</p>
+                <p className="mt-0.5"><b className="text-rose-700">重新挑战：</b>店长等级回到 Lv.1、本轮现金与设备升级清零（下轮升级照拿星章），<b className="text-purple-700">不额外赠送星章</b>（防止保留升星碎片后反复重开刷星）；重开后正常升级和收集照常拿星章。</p>
               </div>
               {canChallenge ? (
                 confirming ? (
@@ -128,11 +128,11 @@ export const PrestigeModal: React.FC<{
                         setConfirming(false);
                         onClose();
                         sfx.seFanfare();
-                        onNotify(`挑战周目开启！额外结算 +${preview.total} 星章；图鉴、天赋、满星升星与碎片全部保留！`);
+                        onNotify('挑战周目开启！图鉴、天赋、满星升星、品级记录与碎片全部保留；重开后正常升级和收集照常拿星章。');
                       }}
                       className="sticker-btn-coral rounded-xl px-4 py-2.5 text-xs font-black"
                     >
-                      确认开启挑战周目（+{preview.total}星章）
+                      确认开启挑战周目
                     </button>
                     <button onClick={() => setConfirming(false)} className="sticker-btn rounded-xl py-1 text-xs font-black">取消</button>
                   </div>
