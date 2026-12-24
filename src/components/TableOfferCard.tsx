@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Undo2, ShieldCheck } from 'lucide-react';
-import { CHANNEL_INFO, SERIES_LIST, PROMO_MAP, boxImgUrl, formatNum } from '../game/data';
+import { CHANNEL_INFO, SERIES_LIST, PROMO_MAP, boxImgUrl, formatNum, BALANCE } from '../game/data';
 import { refundFeePreview } from '../game/engine';
 import type { GameState, OfferBox } from '../game/types';
 import { emitFx } from './ParticleLayer';
@@ -61,8 +61,10 @@ export const TableOfferCard: React.FC<{
   const isOfficial = offer.channel === 'official';
   const fee = refundFeePreview(gameState, offer.cost, offer.freeUsed);
   const omen = omenEnabled && offer.preRolledSe;
-  const suspicious = !isOfficial && offer.suspiciousHint;
-  const priceText = hasTicket ? '必中券×' + (gameState.seTickets[offer.seriesId] ?? 0) : (offer.freeUsed ? `免费券×${gameState.freeBoxes[offer.seriesId]}` : `${formatNum(offer.cost)} 金`);
+  const suspicious = !isOfficial && offer.suspiciousHint && !offer.preRolledSe;
+  const ticketProtected = (gameState.sinceSe >= BALANCE.seSoftStart) || (gameState.sinceSe + 1 >= BALANCE.seHardCap) || offer.preRolledSe === true;
+  const ticketActive = hasTicket && !ticketProtected;
+  const priceText = ticketActive ? '必中券×' + (gameState.seTickets[offer.seriesId] ?? 0) : (offer.freeUsed ? `免费券×${gameState.freeBoxes[offer.seriesId]}` : `${formatNum(offer.cost)} 金`);
 
   return (
     <div
@@ -140,8 +142,18 @@ export const TableOfferCard: React.FC<{
       {/* 固定高度信息区（绝不因文案跳动撑高） */}
       <div className="flex w-full flex-col items-center text-center">
         <div className="text-sm font-black text-[#3b2a1e]">{priceText}</div>
-        <div className={`h-4 truncate text-[10px] font-black ${hasTicket ? 'text-amber-700' : suspicious ? 'text-[#dc2626]' : 'text-[#7c6450]'}`}>
-          {hasTicket ? '🎟️ 必中券护航必出隐藏' : suspicious ? '封口好像贴歪了…' : isOfficial ? '常驻:返金+10%·0%假' : offer.channel === 'wholesale' ? '常驻:碎片+50%·8折' : '常驻:8%概率掉星章'}
+        <div className={`h-4 truncate text-[10px] font-black ${ticketActive ? 'text-amber-700' : hasTicket ? 'text-purple-700' : suspicious ? 'text-[#dc2626]' : 'text-[#7c6450]'}`}>
+          {ticketActive
+            ? '🎟️ 必中券护航必出隐藏'
+            : hasTicket
+              ? '🎟️券保护中（保底期不耗券）'
+              : suspicious
+                ? '封口好像贴歪了…'
+                : isOfficial
+                  ? '隐藏+20%·0假·返金10%'
+                  : offer.channel === 'wholesale'
+                    ? '8折·碎片+50%·4%假'
+                    : '半价·星章2%·假22%'}
         </div>
       </div>
 

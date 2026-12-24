@@ -23,7 +23,7 @@ import {
   claimMilestone,
   isMilestoneClaimed,
   upgradeToyStar,
-  starUpgradeCost,
+  toyShardInfo,
   starLvOf,
   toggleLock,
   setShelfToggle,
@@ -52,6 +52,7 @@ export const BinderModal: React.FC<{
   const hasDex = isToyDiscovered(gameState, sel.id);
   const curQ = gameState.bestQuality[sel.id];
   const curStar = starLvOf(gameState, sel.id);
+  const selShard = toyShardInfo(gameState, sel.id);
   const wishUnlocked = talentLv(gameState, 'wishPool') > 0;
   const spsLit = sps.filter((sp) => isToyDiscovered(gameState, sp.id)).length;
   const hasTicket = (gameState.seTickets?.[sid] ?? 0) > 0;
@@ -89,8 +90,8 @@ export const BinderModal: React.FC<{
                 山寨黑历史
               </button>
             </div>
-            <span className="rounded-lg border-2 border-[#3b2a1e] bg-[#dff2fc] px-2.5 py-1 text-xs font-black">碎片 {formatNum(gameState.shards)}</span>
-            <span className="hidden text-xs font-semibold text-[#7d6650] md:inline">顶部一排星 = 碎片培养升星等级（1~5星）</span>
+            <span title="通用碎片：公仔专属碎片不够升星时自动补差额" className="rounded-lg border-2 border-[#3b2a1e] bg-[#dff2fc] px-2.5 py-1 text-xs font-black">通用碎片 {formatNum(gameState.shards)}</span>
+            <span className="hidden text-xs font-semibold text-[#7d6650] md:inline">卡下 xxx/xxx = 该公仔专属碎片 / 下一星所需 · 满星后重复自动折现金</span>
           </div>
           {/* 只保留一个 ×，不要文字 */}
           <button onClick={onClose} title="关闭图鉴" className="sticker-btn-coral flex h-9 w-9 items-center justify-center rounded-xl p-0">
@@ -174,12 +175,15 @@ export const BinderModal: React.FC<{
                   {orderedToys.map((t) => {
                     const has = isToyDiscovered(gameState, t.id);
                     const isSel = selId === t.id;
+                    const shInfo = toyShardInfo(gameState, t.id);
                     return (
                       <div key={t.id} className={`rounded-xl p-0.5 transition ${isSel ? 'ring-3 ring-[#e8503a] bg-white/80' : ''}`}>
                         <ToyCard
                           toy={t}
                           qualityIndex={has ? (gameState.bestQuality[t.id] ?? 2) : undefined}
                           starLv={has ? starLvOf(gameState, t.id) : undefined}
+                          shardOwn={has ? shInfo.own : 0}
+                          shardNeed={shInfo.need}
                           silhouette={!has}
                           onClick={() => { setSelId(t.id); sfx.click(); onInspect(t.id); }}
                         />
@@ -223,18 +227,39 @@ export const BinderModal: React.FC<{
 
                 {hasDex && (
                   <div className="space-y-2">
+                    {/* 专属碎片进度卡：xxx/xxx 直观展示 */}
+                    <div className="rounded-xl border-2 border-[#3b2a1e] bg-white p-2.5">
+                      <div className="flex items-center justify-between text-xs font-black">
+                        <span className="text-[#5c4632]">专属碎片（重复款转化）</span>
+                        <span data-binder-shard-count={sel.id} className={`font-mono text-sm font-black ${selShard.canUpgrade ? 'text-emerald-600' : 'text-purple-700'}`}>
+                          {selShard.maxStar ? '满星 MAX' : `${selShard.own}/${selShard.need}`}
+                        </span>
+                      </div>
+                      <div className="mt-1.5 h-2.5 overflow-hidden rounded-full bg-[#ece4f7]">
+                        <div
+                          className={`h-full transition-all ${selShard.maxStar || selShard.canUpgrade ? 'bg-gradient-to-r from-amber-400 to-emerald-400' : 'bg-purple-500'}`}
+                          style={{ width: `${selShard.maxStar ? 100 : Math.min(100, (selShard.own / Math.max(1, selShard.need)) * 100)}%` }}
+                        />
+                      </div>
+                      <div className="mt-1.5 text-[10px] font-bold text-[#7d6650]">
+                        {selShard.maxStar
+                          ? '已满 5 星：再抽到这款重复公仔自动按盒价折算现金回收'
+                          : `通用碎片余额 ${formatNum(selShard.universal)}（专属不够升星时自动补差）`}
+                      </div>
+                    </div>
+
                     {curStar >= 5 ? (
                       <div className="rounded-xl bg-gradient-to-r from-amber-200 to-yellow-300 py-2 text-center text-xs font-black text-amber-900">👑 满星 5 星毕业（金耀卡面已解锁）</div>
                     ) : (
                       <button
                         onClick={() => {
                           const next = upgradeToyStar(gameState, sel.id);
-                          if (next === gameState) onNotify(`碎片不足（升星需 ${starUpgradeCost(curStar)} 碎片）`);
-                          else { onChange(next); sfx.upgrade(); onNotify(`升星成功！「${sel.name}」升至 ${curStar + 1} 阶，挂机产金 +20%`); }
+                          if (next === gameState) onNotify(`碎片不足：专属 ${selShard.own}/${selShard.need}，通用 ${formatNum(selShard.universal)}`);
+                          else { onChange(next); sfx.upgrade(); onNotify(`升星成功！「${sel.name}」升至 ${curStar + 1} 星，展柜产金提升`); }
                         }}
-                        className="sticker-btn-coral flex w-full items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-black"
+                        className={`flex w-full items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-black ${selShard.canUpgrade ? 'sticker-btn-coral' : 'sticker-btn'}`}
                       >
-                        <Star className="h-3.5 w-3.5 text-amber-200" /> 碎片升星 ★{curStar}→★{curStar + 1}（{formatNum(starUpgradeCost(curStar))} 碎片）
+                        <Star className="h-3.5 w-3.5 text-amber-200" /> 碎片升星 ★{curStar}→★{curStar + 1}（{selShard.own}/{selShard.need}）
                       </button>
                     )}
                     <div className="flex gap-2">
@@ -274,7 +299,7 @@ export const BinderModal: React.FC<{
                   </p>
                   <div className="mt-1.5 text-[11px] font-black">
                     {hasTicket ? (
-                      <span className="rounded bg-[#ffd84d] px-2 py-0.5 text-[#7c2d12]">持有必中券 ×{gameState.seTickets[sid]}（拆此系列自动生效）</span>
+                      <span className="rounded bg-[#ffd84d] px-2 py-0.5 text-[#7c2d12]">持有必中券 ×{gameState.seTickets[sid]}（低垫刀拆盒自动用；进软保底或金光必出盒自动保留）</span>
                     ) : ticketClaimedForever ? (
                       <span className="text-[#7d6650]">终身必中券奖励已领取过（券库存 0）</span>
                     ) : (

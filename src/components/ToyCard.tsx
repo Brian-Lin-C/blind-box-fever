@@ -27,6 +27,8 @@ interface ToyCardProps {
   boxArt?: string;
   footerText?: string | null;
   valueText?: string | null;
+  shardOwn?: number; // 该公仔专属碎片当前数量（图鉴卡下显示 xxx/xxx）
+  shardNeed?: number; // 下一星所需专属碎片
   silhouette?: boolean;
   onClick?: () => void;
   className?: string;
@@ -45,6 +47,8 @@ export const ToyCard: React.FC<ToyCardProps> = ({
   boxArt,
   footerText = null,
   valueText = null,
+  shardOwn,
+  shardNeed,
   silhouette = false,
   onClick,
   className = '',
@@ -176,6 +180,31 @@ export const ToyCard: React.FC<ToyCardProps> = ({
             <span className="truncate">{silhouette ? '？？？' : name}</span>
           </div>
         </div>
+
+        {/* 专属碎片进度行：严格 xxx/xxx（可升星时高亮） */}
+        {shardOwn !== undefined && shardNeed !== undefined && (
+          <div
+            data-shard-bar={toy?.id}
+            title={silhouette ? '点亮图鉴后，抽到重复款自动转化为它的专属碎片' : isMaxStar ? '已满星！再抽到重复款自动折算现金回收' : `专属碎片 ${shardOwn}/${shardNeed}（升星不足时自动用通用碎片补差）`}
+            className={`relative flex h-5 shrink-0 items-center justify-center overflow-hidden border-t border-[#3b2a1e]/10 px-1 font-mono text-[10px] font-black ${
+              isMaxStar
+                ? 'bg-gradient-to-r from-amber-200 to-yellow-200 text-amber-900'
+                : !silhouette && shardOwn >= shardNeed
+                  ? 'bg-emerald-100 text-emerald-800'
+                  : silhouette
+                    ? 'bg-[#f1ebe0] text-[#b5a892]'
+                    : 'bg-[#f7f1ff] text-purple-800'
+            }`}
+          >
+            <span className="relative z-10">{isMaxStar ? '★ 满星' : `${shardOwn}/${shardNeed}`}</span>
+            {!isMaxStar && !silhouette && shardNeed > 0 && (
+              <span
+                className={`absolute bottom-0 left-0 h-[2px] transition-all ${shardOwn >= shardNeed ? 'bg-emerald-500' : 'bg-purple-400'}`}
+                style={{ width: `${Math.min(100, Math.round((shardOwn / shardNeed) * 100))}%` }}
+              />
+            )}
+          </div>
+        )}
       </div>
 
       {(valueText !== null || footerText !== null) && (

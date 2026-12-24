@@ -13,7 +13,7 @@ import {
   QUALITY_LIST,
   QUALITY_INFO,
 } from '../game/data';
-import { upgradeToyStar, starUpgradeCost, starLvOf, setShelfToggle, toggleBootShowcase } from '../game/engine';
+import { upgradeToyStar, toyShardInfo, starLvOf, setShelfToggle, toggleBootShowcase } from '../game/engine';
 import type { GameState } from '../game/types';
 import { sfx } from '../game/sfx';
 import { HiddenAura } from './HiddenAura';
@@ -58,7 +58,8 @@ export const FigureShowcaseModal: React.FC<{
   const qInfo = !boot && curQ !== undefined ? QUALITY_INFO[QUALITY_LIST[curQ]] : null;
   const onAny = !boot && (gameState.shelfIds.includes(toyId) || gameState.bigCaseIds.includes(toyId));
   const bootOnShow = boot && gameState.bootShowcaseIds.includes(boot.id);
-  const starMultBonus = Math.round((curStar - 1) * 20);
+  const starMultBonus = Math.round((curStar - 1) * 12);
+  const shardInfo = !isBoot ? toyShardInfo(gameState, toyId) : null;
 
   return createPortal(
     <motion.div
@@ -149,7 +150,7 @@ export const FigureShowcaseModal: React.FC<{
               <div className="rounded-xl bg-[#f3ead9] p-2.5">
                 <div className="text-[#7d6650]">挂机产金加成</div>
                 <div className="mt-0.5 text-xs font-black text-emerald-700">
-                  {boot ? '+5 金/秒围观' : `品质×${[0.5, 0.8, 1, 1.4, 2.2][curQ ?? 2]} · 星+${starMultBonus}%`}
+                  {boot ? '+5 金/秒围观' : `品质×${[0.6, 0.85, 1, 1.2, 1.5][curQ ?? 2]} · 星+${starMultBonus}%`}
                 </div>
               </div>
             </div>
@@ -161,17 +162,27 @@ export const FigureShowcaseModal: React.FC<{
 
           {hasDex && (
             <div className="mt-4 space-y-2">
-              {!boot && curStar < 5 && (
-                <button
-                  onClick={() => {
-                    const next = upgradeToyStar(gameState, toyId);
-                    if (next === gameState) onNotify(`碎片不足（升星需 ${starUpgradeCost(curStar)} 碎片）`);
-                    else { onChange(next); sfx.upgrade(); onNotify(`升星成功！「${name}」升到 ${curStar + 1} 星，展柜产金再提升`); }
-                  }}
-                  className="sticker-btn-coral flex w-full items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-black"
-                >
-                  <Star className="h-3.5 w-3.5 text-amber-200" /> 碎片升星 ★{curStar}→★{curStar + 1}（{starUpgradeCost(curStar)} 碎片）
-                </button>
+              {!boot && shardInfo && curStar < 5 && (
+                <div className="rounded-xl border-2 border-[#3b2a1e] bg-white p-2.5">
+                  <div className="flex items-center justify-between text-xs font-black">
+                    <span className="text-[#5c4632]">专属碎片</span>
+                    <span className={`font-mono ${shardInfo.canUpgrade ? 'text-emerald-600' : 'text-purple-700'}`}>{shardInfo.own}/{shardInfo.need}</span>
+                  </div>
+                  <div className="mt-1 h-2 overflow-hidden rounded-full bg-[#ece4f7]">
+                    <div className={`h-full ${shardInfo.canUpgrade ? 'bg-emerald-400' : 'bg-purple-500'}`} style={{ width: `${Math.min(100, (shardInfo.own / Math.max(1, shardInfo.need)) * 100)}%` }} />
+                  </div>
+                  <div className="mt-1 text-[10px] font-semibold text-[#7d6650]">通用碎片 {formatNum(shardInfo.universal)} 可自动补差</div>
+                  <button
+                    onClick={() => {
+                      const next = upgradeToyStar(gameState, toyId);
+                      if (next === gameState) onNotify(`碎片不足：专属 ${shardInfo.own}/${shardInfo.need}，通用 ${formatNum(shardInfo.universal)}`);
+                      else { onChange(next); sfx.upgrade(); onNotify(`升星成功！「${name}」升到 ${curStar + 1} 星，展柜产金再提升`); }
+                    }}
+                    className={`mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-black ${shardInfo.canUpgrade ? 'sticker-btn-coral' : 'sticker-btn'}`}
+                  >
+                    <Star className="h-3.5 w-3.5 text-amber-200" /> 碎片升星 ★{curStar}→★{curStar + 1}（{shardInfo.own}/{shardInfo.need}）
+                  </button>
+                </div>
               )}
               {!boot && curStar >= 5 && (
                 <div className="rounded-xl bg-amber-100 py-2 text-center text-xs font-black text-amber-800">已满星 ★★★★★ 典藏毕业！</div>

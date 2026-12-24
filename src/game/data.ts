@@ -21,6 +21,11 @@ export interface BalanceShape {
   unlockLevels: Record<string, number>;
   spRate?: number;
   starUpgradeCosts?: number[];
+  starCostByRarity?: Record<string, number[]>;
+  shelfBaseBySeries?: Record<string, number>;
+  autoCashBonus?: number;
+  maxStarRecyclePct?: number;
+  idleXpPerSec?: number;
   dupShardMult?: number[];
   seriesShardMult?: number[];
   xpPerLevelBase: number;
@@ -54,12 +59,12 @@ export const SERIES_MAP: Record<SeriesId, SeriesDef> = Object.fromEntries(
 export const SERIES_ORDER: SeriesId[] = SERIES_LIST.map((s) => s.id as SeriesId);
 
 export const SE_BASE_BY_ID: Record<SeriesId, number> = {
-  forest: 0.0055,
-  ocean: 0.006,
-  sweet: 0.0065,
-  magma: 0.007,
-  astral: 0.0075,
-  cyber: 0.008,
+  forest: 0.005,
+  ocean: 0.0052,
+  sweet: 0.0054,
+  magma: 0.0056,
+  astral: 0.0058,
+  cyber: 0.006,
 };
 
 export const SERIES_SHARD_MULT_BY_ID: Record<SeriesId, number> = {
@@ -88,10 +93,10 @@ export const TOY_MAP: Record<string, SeriesDef['toys'][number] & { series: Serie
 
 export const RARITY_INFO: Record<Rarity, { label: string; color: string; shards: number }> = {
   N: { label: '常规款', color: '#e2e8f0', shards: 2 },
-  R: { label: '珠光款', color: '#7dd3fc', shards: 5 },
-  SR: { label: '典藏款', color: '#d8b4fe', shards: 18 },
-  SP: { label: '小隐藏', color: '#f9a8d4', shards: 180 },
-  SE: { label: '大隐藏', color: '#fcd34d', shards: 360 },
+  R: { label: '珠光款', color: '#7dd3fc', shards: 4 },
+  SR: { label: '典藏款', color: '#d8b4fe', shards: 8 },
+  SP: { label: '小隐藏', color: '#f9a8d4', shards: 25 },
+  SE: { label: '大隐藏', color: '#fcd34d', shards: 50 },
 };
 
 export const QUALITY_LIST: Quality[] = ['Q1', 'Q2', 'Q3', 'Q4', 'Q5'];
@@ -111,7 +116,7 @@ export const SERIES_STYLE: Record<SeriesId, { short: string; badge: string; bord
   sweet: { short: '甜心', badge: '🍰', border: '#ec4899', bg: 'linear-gradient(165deg, #fff4fa 0%, #fce3f0 100%)', panelBg: 'linear-gradient(150deg, #fff3fa 0%, #fce1ef 100%)', desc: '甜心烘焙专区' },
   cyber: { short: '赛博', badge: '⚡', border: '#06b6d4', bg: 'linear-gradient(165deg, #effcff 0%, #d8f6fd 100%)', panelBg: 'linear-gradient(150deg, #eefbff 0%, #d4f3fd 100%)', desc: '霓虹电玩专区' },
 };
-export const Q_SHELF_MULT = [0.5, 0.8, 1.0, 1.4, 2.2];
+export const Q_SHELF_MULT = [0.6, 0.85, 1.0, 1.2, 1.5];
 
 
 export interface ChannelPromo {
@@ -122,8 +127,8 @@ export interface ChannelPromo {
 
 export const CHANNEL_PROMOS: Record<Channel, ChannelPromo[]> = {
   official: [
-    { id: 'official_gift', tag: '拆4送1券', desc: '本期官方盒每拆满 4 个，自动送 1 张该系列免费券' },
-    { id: 'official_cash', tag: '返金+25%', desc: '本期官方盒品级返金额外 +25%（叠加常驻+10%）' },
+    { id: 'official_gift', tag: '拆4送1券', desc: '每拆满 4 个付费官方盒送 1 张免费券（免费券盒本身不凑数、不返品质现金）' },
+    { id: 'official_cash', tag: '返金+25%', desc: '本期官方盒品级返金 +25%（与常驻+10%、热搜加性相加）' },
     { id: 'official_qUp', tag: '极品权重UP', desc: '本期官方盒精品/极品品相权重 +50%' },
   ],
   wholesale: [
@@ -134,7 +139,7 @@ export const CHANNEL_PROMOS: Record<Channel, ChannelPromo[]> = {
   shady: [
     { id: 'shady_cheap', tag: '再砍15%', desc: '本期尾货盒价格在半价基础上再砍 15%' },
     { id: 'shady_qHigh', tag: '极品爆冷', desc: '本期尾货盒精品/极品品相权重直接翻倍' },
-    { id: 'shady_star', tag: '星章雨×2', desc: '本期尾货盒额外掉星章概率从 8% 翻倍到 16%' },
+    { id: 'shady_star', tag: '星章雨UP', desc: '本期尾货盒额外掉星章概率从 2% 提升至 5%' },
   ],
 };
 
@@ -152,7 +157,7 @@ export function randomChannelPromos(): Record<Channel, string> {
 }
 
 export const CHANNEL_INFO: Record<Channel, { name: string; short: string; desc: string }> = {
-  official: { name: '官方旗舰', short: '官方', desc: '原价 · 0%盗版 · 品级返金+10%' },
+  official: { name: '官方旗舰', short: '官方', desc: '原价 · 0%盗版 · 大隐藏概率+20% · 品级返金+10%' },
   wholesale: { name: '折扣批发', short: '批发', desc: '8折 · 4%假 · 碎片+50%' },
   shady: { name: '路边奸商', short: '奸商', desc: '5折 · 高假 · 2%掉星章+猎奇邪神' },
 };
@@ -177,15 +182,15 @@ export const UPGRADES: UpgradeDef[] = [
     id: 'auto',
     name: '自动开盒流水线',
     maxLv: 14,
-    effectText: (lv) => (lv === 0 ? '未解锁 · 解锁后桌上出现实体自动开盒机' : `自动机 ${(1 / autoIntervalSec(lv)).toFixed(1)} 盒/秒`),
-    nextText: (lv) => (lv === 0 ? '解锁 1.8秒/盒' : `下一级：${(1 / autoIntervalSec(lv + 1)).toFixed(1)} 盒/秒`),
+    effectText: (lv) => (lv === 0 ? '未解锁 · 解锁后桌上出现实体自动开盒机' : `自动机 ${autoIntervalSec(lv).toFixed(2)} 秒/盒（${(1 / autoIntervalSec(lv)).toFixed(2)} 盒/秒）`),
+    nextText: (lv) => (lv === 0 ? `解锁 ${autoIntervalSec(1).toFixed(1)} 秒/盒` : `下一级：${autoIntervalSec(lv + 1).toFixed(2)} 秒/盒`),
   },
   {
     id: 'recycle',
     name: '黄金回收炉',
     maxLv: 10,
-    effectText: (lv) => `普通/良品返金额外 +${Math.round(lv * 3.5)}% 盒价`,
-    nextText: (lv) => `下一级：额外 +${Math.round((lv + 1) * 3.5)}% 盒价`,
+    effectText: (lv) => `普通/良品返金额外 +${Number((lv * 1.2).toFixed(1))}% 盒价`,
+    nextText: (lv) => `下一级：额外 +${Number(((lv + 1) * 1.2).toFixed(1))}% 盒价`,
   },
   {
     id: 'luck',
@@ -216,8 +221,8 @@ export function handIntervalSec(lv: number): number {
 }
 
 export function autoIntervalSec(lv: number): number {
-  if (lv <= 0) return 1.8;
-  return Math.max(0.09, BALANCE.autoBaseInterval * Math.pow(BALANCE.autoStepFactor, lv - 1));
+  if (lv <= 0) return BALANCE.autoBaseInterval;
+  return Math.max(0.5, BALANCE.autoBaseInterval * Math.pow(BALANCE.autoStepFactor, lv - 1));
 }
 
 export const MAX_SHOP_LEVEL = 99;
@@ -260,14 +265,14 @@ export const TALENT_NODES: TalentNode[] = [
   { id: 'seBoost', branch: 'luck', tier: 0, name: '天生欧皇', desc: '大隐藏基础概率永久 +12%（相对）', cost: 10, maxLv: 3 },
   { id: 'pityKeep', branch: 'luck', tier: 1, name: '垫刀继承', desc: '挑战重开后，软保底垫盒进度保留 50%', cost: 12, maxLv: 1 },
   { id: 'wishPool', branch: 'luck', tier: 2, name: '许愿池', desc: '解锁图鉴许愿功能：指定公仔出货权重大幅提高', cost: 20, maxLv: 1, reqId: 'pityKeep' },
-  { id: 'goldOmen', branch: 'luck', tier: 3, name: '金光预兆', desc: '若下一盒必出大隐藏，盲盒会提前散发耀眼金光！', cost: 26, maxLv: 1, reqId: 'wishPool' },
-  { id: 'caseSE', branch: 'luck', tier: 4, name: '端盒保隐', desc: '端盒 12 连的最后一盒必定抽出大隐藏款！', cost: 40, maxLv: 1, reqId: 'goldOmen' },
+  { id: 'goldOmen', branch: 'luck', tier: 3, name: '金光预兆', desc: '桌上自然补货的盲盒若被预定为大隐藏会发金光必出（退货换出的新盒不触发）', cost: 26, maxLv: 1, reqId: 'wishPool' },
+  { id: 'caseSE', branch: 'luck', tier: 4, name: '端盒保典', desc: '端盒 12 连最后一盒必出 SR 典藏及以上，且该盒小隐藏概率 ×3', cost: 22, maxLv: 1, reqId: 'goldOmen' },
   // shop
   { id: 'startSlots', branch: 'shop', tier: 0, name: '黄金门面', desc: '墙上橱窗展位永久 +4 格（最多三层叠放）', cost: 8, maxLv: 2 },
-  { id: 'caseCapacity', branch: 'shop', tier: 1, name: '巨型展柜', desc: '玻璃大展柜容量永久 +24 格', cost: 10, maxLv: 2 },
+  { id: 'caseCapacity', branch: 'shop', tier: 1, name: '巨型展柜', desc: '玻璃大展柜有效收租展位 +24 格（更多陈列公仔参与收金）', cost: 10, maxLv: 2 },
   { id: 'vipIncome', branch: 'shop', tier: 2, name: '网红打卡店', desc: '展架与大展柜全部挂机产金 +25%（每级）', cost: 15, maxLv: 3 },
-  { id: 'hotBoost', branch: 'shop', tier: 3, name: '热搜买榜', desc: '市场热搜系列收益加成从 ×2 提升为 ×3', cost: 22, maxLv: 1, reqId: 'vipIncome' },
-  { id: 'autoSpeed', branch: 'shop', tier: 4, name: '超频齿轮', desc: '所有自动开盒机速度永久 +18%（每级）', cost: 30, maxLv: 3, reqId: 'hotBoost' },
+  { id: 'hotBoost', branch: 'shop', tier: 3, name: '热搜买榜', desc: '热搜系列品质返金加成从 +12% 提至 +20%，且小隐藏概率 +20%', cost: 22, maxLv: 1, reqId: 'vipIncome' },
+  { id: 'autoSpeed', branch: 'shop', tier: 4, name: '超频齿轮', desc: '所有自动开盒机速度永久 +8%（每级）', cost: 30, maxLv: 3, reqId: 'hotBoost' },
   // risk
   { id: 'fakeShield', branch: 'risk', tier: 0, name: '火眼金睛', desc: '非官方渠道的盗版盒概率直接减半', cost: 10, maxLv: 1 },
   { id: 'refundSave', branch: 'risk', tier: 1, name: '砍价退款', desc: '退货止损手续费从 35% 降到 15%', cost: 12, maxLv: 1 },

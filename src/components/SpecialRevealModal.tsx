@@ -197,7 +197,7 @@ export const SpecialRevealModal: React.FC<{
             <div className="rounded-2xl border-2 border-lime-300 bg-lime-400/20 px-4 py-2 text-xs font-black text-lime-100">4倍暴利回收！</div>
           )}
           <div className="rounded-2xl border-2 border-white/25 bg-white/10 px-3.5 py-2 text-xs font-bold text-white/90">
-            碎片 +{r.shardGain}
+            {r.isFake ? `通用碎片 +${r.shardGain}` : r.shardGain > 0 ? `专属碎片 +${r.shardGain}` : '满星重复自动折算现金已入账'}
           </div>
         </div>
         {isTop && (

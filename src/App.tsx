@@ -288,7 +288,7 @@ export function App() {
   const handleResultsSideEffects = useCallback(
     (results: DrawResult[], meta?: { omen?: boolean; pityBefore?: number; channelName?: string }) => {
       pushPops(results);
-      const specials = results.filter((r) => r.toy?.rarity === 'SE' || r.isFake || r.isSmallHidden || (r.toy?.rarity === 'SR' && r.qualityIndex === 4));
+      const specials = results.filter((r) => r.toy?.rarity === 'SE' || r.isFake || r.isSmallHidden);
       if (specials.length > 0) {
         enqueueSpecials(specials, meta);
         return; // 最高规格出货的礼花与音效由专属弹窗播放
@@ -329,7 +329,7 @@ export function App() {
     const afterRefund = refundOffer(gsRef.current, cur);
     const committed = { ...afterRefund, channel: cur.channel };
     commitState(committed);
-    const fresh = makeOffer(committed, cur.seriesId, cur.channel, false);
+    const fresh = makeOffer(committed, cur.seriesId, cur.channel, false, true);
     const nextArr = [...offersRef.current];
     nextArr[slotIdx] = fresh;
     offersRef.current = nextArr;
@@ -380,8 +380,10 @@ export function App() {
     const currentMode: OpenMode = modeRef.current;
     if (currentMode !== 'single') {
       if (now < cooldownUntilRef.current) return;
-      cooldownUntilRef.current = now + 500;
-      cooldownTotalRef.current = 0.5;
+      const cnt = currentMode === 'five' ? 5 : 12;
+      const cdSec = cnt * Math.max(0.09, handInterval(s) * 0.55);
+      cooldownUntilRef.current = now + cdSec * 1000;
+      cooldownTotalRef.current = cdSec;
       openBulkFromUi(s, activeSeriesRef.current, currentMode, SLOT_CHANNELS[selectedSlotRef.current]);
       return;
     }
@@ -447,7 +449,7 @@ export function App() {
       const s = gsRef.current;
       // 打开任何弹窗（尤其特殊出货弹窗、五连揭晓、引导）时自动机暂停拆盒，关闭后再继续狂转
       if (!modalOpenRef.current && s.upgrades.auto > 0 && (s.autoEnabled || (talentLv(s, 'secondMachine') > 0 && s.autoEnabled2))) {
-        const speedMult = 1 + talentLv(s, 'autoSpeed') * 0.18;
+        const speedMult = 1 + talentLv(s, 'autoSpeed') * 0.08;
         const intSec = autoIntervalSec(s.upgrades.auto) / speedMult;
         let cur = s;
         let changed = false;
@@ -779,7 +781,7 @@ export function App() {
                           <div className="mt-0.5 flex flex-wrap items-center gap-1 text-xs font-black text-[#b83b26]">
                             <span>{mode === 'single' && freeN > 0 ? `免费券剩 ${freeN}` : `${formatNum(price)} 金`}</span>
                             {(s.seTickets?.[sid] ?? 0) > 0 && <span className="rounded bg-[#ffd84d] px-1 text-[9px] font-black text-[#7c2d12]">🎟️必中券×{s.seTickets[sid]}</span>}
-                            {s.hotSeries === sid && <span className="rounded bg-amber-300 px-1 text-[9px] text-[#3b2a1e]">热搜×2</span>}
+                            {s.hotSeries === sid && <span title={`热搜返金加成中（品质返金 +${talentLv(s, 'hotBoost') > 0 ? 20 : 12}%）`} className="rounded bg-amber-300 px-1 text-[9px] text-[#3b2a1e]">热搜</span>}
                           </div>
                         ) : (
                           <div className="mt-1 flex items-center gap-1 text-[10px] font-black text-[#6b5543]">
@@ -877,7 +879,7 @@ export function App() {
             </div>
 
             <div className="pointer-events-auto rounded-xl border-2 border-[#3b2a1e] bg-[#ffd84d] px-3 py-1.5 text-[11px] font-black shadow-[3px_3px_0_#3b2a1e]">
-              热搜：{SERIES_MAP[s.hotSeries].name} ×{talentLv(s, 'hotBoost') > 0 ? 3 : 2}
+              热搜：{SERIES_MAP[s.hotSeries].name}
             </div>
           </div>
 
@@ -965,7 +967,7 @@ export function App() {
                   sid={s.autoSeries}
                   unlockedSids={SERIES_ORDER.filter((sid) => isSeriesUnlocked(s, sid))}
                   onSelectSeries={(sid) => commitState({ ...gsRef.current, autoSeries: sid })}
-                  speedLabel={`${(1 / (autoIntervalSec(s.upgrades.auto) / (1 + talentLv(s, 'autoSpeed') * 0.18))).toFixed(1)}/s`}
+                  speedLabel={`${(1 / (autoIntervalSec(s.upgrades.auto) / (1 + talentLv(s, 'autoSpeed') * 0.08))).toFixed(2)}/s`}
                   kick={machineUi.k1}
                   lastItemImg={machineUi.img1}
                   onGoUpgrade={() => setLeftTab('upg')}
@@ -1147,7 +1149,7 @@ export function App() {
               <img src={boxImgUrl(s.hotSeries)} alt="" className="h-10 w-10 object-contain" />
               <div>
                 <div className="text-sm font-black">{SERIES_MAP[s.hotSeries].name}系列</div>
-                <div className="text-[10px] font-bold text-[#7c5a1c]">该系列品级返金 ×{talentLv(s, 'hotBoost') > 0 ? 3 : 2}！</div>
+                <div className="text-[10px] font-bold text-[#7c5a1c]">品级返金 +{talentLv(s, 'hotBoost') > 0 ? 20 : 12}% · 小隐藏率提升</div>
               </div>
             </div>
           </div>
@@ -1191,7 +1193,7 @@ export function App() {
                 );
               })}
             </div>
-            <p className="mt-1.5 text-[10px] font-bold text-[#5c4632]">残次扣钱 · 极品返4.5倍 · 大隐藏只出极品</p>
+            <p className="mt-1.5 text-[10px] font-bold text-[#5c4632]">残次扣钱 · 官方极品返约 {((BALANCE.qCashMult[4] ?? 3.4) * 1.1).toFixed(1)} 倍盒价 · 大隐藏必极品</p>
           </div>
 
           {/* 巡展声望（新手前期折叠成一行，避免信息轰炸） */}
@@ -1212,7 +1214,7 @@ export function App() {
             <div className="mt-1 h-2 overflow-hidden rounded-full bg-white">
               <div className="h-full bg-purple-500 transition-all" style={{ width: `${Math.min(100, (TALENT_NODES.reduce((a, n) => a + talentLv(s, n.id), 0) / TALENT_NODES.reduce((a, n) => a + n.maxLv, 0)) * 100)}%` }} />
             </div>
-            <div className="mt-1 text-[10px] font-bold text-[#7c6450]">升级 +3星/级 · 套装集齐 +20星/套 · 尾货掉星章</div>
+            <div className="mt-1 text-[10px] font-bold text-[#7c6450]">升级 +4星/级 · 套装集齐 +20星/套 · 尾货掉星章</div>
             <button onClick={() => setPrestigeOpen(true)} className="sticker-btn-coral mt-2 w-full rounded-xl py-2 text-xs font-black">
               {TALENT_NODES.some((n) => canBuyTalent(s, n.id)) ? '打开声望天赋树（有点可点！）' : '打开声望天赋树'}
             </button>
@@ -1249,13 +1251,13 @@ export function App() {
                   refreshAllOffers(ns, curSid);
                   sfx.coin();
                   emitFx({ type: 'coins', count: 14 });
-                  notify(`加购成功：+3 张「${SERIES_MAP[curSid].name}」免费券与升星碎片已到账`);
+                  notify(`加购成功：+3 张「${SERIES_MAP[curSid].name}」免费券与 60 通用碎片已到账`);
                 }
               }}
-              title={`花现金购买补给箱（无冷却，后期现金回收出口）：+3 张当前选中系列免费券 + ${Math.round(30 * (curSid === 'forest' ? 1 : curSid === 'ocean' ? 1.6 : curSid === 'sweet' ? 2.4 : curSid === 'magma' ? 3.5 : curSid === 'astral' ? 5 : 8))} 碎片`}
+              title="花现金购买补给箱（无冷却，后期现金换培养资源出口）：+3 张当前选中系列免费券 + 60 通用碎片（升星自动补差用）"
               className={`mt-1.5 w-full rounded-lg py-1.5 text-[11px] font-black ${s.gold >= supplyPackCost(s, curSid) ? 'sticker-btn' : 'sticker-btn'}`}
             >
-              金币加购：{formatNum(supplyPackCost(s, curSid))}金 → +3免费券+碎片
+              金币加购：{formatNum(supplyPackCost(s, curSid))}金 → +3券+60通用碎
             </button>
           </div>
         </aside>
@@ -1298,9 +1300,9 @@ export function App() {
             <motion.div initial={{ scale: 0.85, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="sticker-panel max-w-sm p-5 text-center">
               <div className="text-lg font-black">欢迎回店！离线收益到账</div>
               <p className="mt-2 text-xs font-bold text-[#5c4632]">
-                离开 {Math.floor(offlineReport.seconds / 60)} 分钟期间，展柜营业 + 自动机产出：
+                离开 {Math.floor(offlineReport.seconds / 60)} 分钟（展柜租金养自动机，本金分文不动）：
               </p>
-              <div className="mt-3 rounded-xl bg-[#fff3cf] p-3 text-sm font-black text-emerald-700">净收益 {offlineReport.goldTotal >= 0 ? '+' : ''}{formatNum(offlineReport.goldTotal)} 金</div>
+              <div className="mt-3 rounded-xl bg-[#fff3cf] p-3 text-sm font-black text-emerald-700">现金净收益 {offlineReport.goldTotal >= 0 ? '+' : ''}{formatNum(offlineReport.goldTotal)} 金</div>
               <div className="mt-1 text-xs font-bold text-[#5c4632]">自动机拆盒 {offlineReport.boxesOpened} 个 · 大隐藏 {offlineReport.seCount} 只</div>
               <button onClick={() => setOfflineReport(null)} className="sticker-btn-coral mt-4 w-full rounded-xl py-2.5 text-sm font-black">收下收益</button>
             </motion.div>

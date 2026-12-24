@@ -69,9 +69,9 @@ export const QUEST_DEFS: QuestDef[] = [
   {
     id: 't3',
     title: '点亮 6 款公仔图鉴',
-    desc: '新款式会点亮图鉴；抽到重复款也会返金币和碎片，不亏！',
+    desc: '重复款会变成它的专属碎片（图鉴卡下 xxx/xxx），攒够就能升星',
     target: 'dex',
-    rewardLabel: '30 碎片',
+    rewardLabel: '30 通用碎片',
     reward: { shards: 30 },
     done: (s) => totalDiscoveredCount(s) >= 6,
     progressText: (s) => `${Math.min(6, totalDiscoveredCount(s))}/6`,

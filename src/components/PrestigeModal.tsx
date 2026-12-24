@@ -41,7 +41,7 @@ export const PrestigeModal: React.FC<{
             <h2 className="flex items-center gap-2 text-xl font-black text-[#3b2a1e]">
               <Sparkles className="h-5 w-5 text-[#e8503a]" /> 声望天赋树 · 星章加点
             </h2>
-            <p className="text-xs font-semibold text-[#7d6650]">不拆店就能点满：店长每升 1 级 +3 星章 · 集齐系列送 +20 星章 · 尾货也会掉星章</p>
+            <p className="text-xs font-semibold text-[#7d6650]">不拆店就能点：店长每升 1 级 +4 星章 · 集齐系列送 +20 星章 · 尾货也有 2% 掉星章</p>
           </div>
           <div className="flex items-center gap-2.5">
             <span className="rounded-xl border-2 border-[#3b2a1e] bg-[#ffd84d] px-3 py-1.5 text-sm font-black text-[#3b2a1e]">
@@ -115,7 +115,7 @@ export const PrestigeModal: React.FC<{
             <div className="mt-3 flex flex-wrap items-center justify-between gap-4 rounded-xl bg-white p-3.5">
               <div className="max-w-xl text-xs font-semibold leading-relaxed text-[#5c4632]">
                 <p className="font-black text-[#3b2a1e]">喜欢从零开始滚雪球、挑战更快通关的玩家可以自选开启：</p>
-                <p className="mt-1"><b className="text-emerald-700">保留不动：</b>已点亮图鉴、全部星章天赋、<b>碎片升星等级（满星卡不没收）</b>、全部碎片、大隐藏必中券、邪神黑历史。</p>
+                <p className="mt-1"><b className="text-emerald-700">保留不动：</b>已点亮图鉴、全部星章天赋、<b>碎片升星等级（满星卡不没收）</b>、专属碎片与通用碎片、大隐藏必中券、装修外观与人气、邪神黑历史。</p>
                 <p className="mt-0.5"><b className="text-rose-700">重新挑战：</b>店长等级回到 Lv.1、本轮现金与设备升级清零（下轮升级照拿星章），<b className="text-purple-700">不额外赠送星章</b>（防止保留升星碎片后反复重开刷星）；重开后正常升级和收集照常拿星章。</p>
               </div>
               {canChallenge ? (

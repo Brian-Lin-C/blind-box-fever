@@ -51,8 +51,9 @@ export function createInitialState(fromTalents?: Record<string, number>, prev?: 
   return {
     claimedMilestones: [],
     version: 3,
-    gold: t.handStart || t.starter ? 1200 : 1200,
+    gold: 1200,
     shards: 0,
+    toyShards: {},
     prestige: prev ? prev.prestige : 0,
     prestigeCount: prev ? prev.prestigeCount : 0,
     runBoxes: 0,
@@ -104,6 +105,7 @@ export function cloneState(s: GameState): GameState {
     unlockedDex: { ...(s.unlockedDex ?? {}) },
     bestQuality: { ...s.bestQuality },
     starLv: { ...(s.starLv ?? {}) },
+    toyShards: { ...(s.toyShards ?? {}) },
     shelfIds: [...s.shelfIds],
     bigCaseIds: [...s.bigCaseIds],
     lockedIds: [...s.lockedIds],
@@ -198,12 +200,13 @@ export function refundFeePreview(s: GameState, cost: number, freeUsed: boolean):
 }
 
 /** 生成桌面上待拆的新盲盒（预掷盗版命运，外观上留下细微线索） */
-export function makeOffer(s: GameState, sid: SeriesId, ch: Channel, freeUsed = false): OfferBox {
+export function makeOffer(s: GameState, sid: SeriesId, ch: Channel, freeUsed = false, fromRefund = false): OfferBox {
   const isFake = !freeUsed && Math.random() < fakeProbNow(s, ch);
-  // 外观破绽只是“线索”：70%真阳性、12%假阳性，杜绝稳赚不赔的退货过滤器
-  const suspiciousHint = isFake ? Math.random() < 0.7 : Math.random() < 0.12;
   const rate = currentSeRate(s, sid, ch);
-  const preRolledSe = !isFake && (s.sinceSe + 1 >= BALANCE.seHardCap || Math.random() < rate);
+  // 只有自然上架的桌盒才预掷金光命运；退货换出的新盒一律不预掷（杜绝原地退款刷金光）
+  const preRolledSe = fromRefund ? undefined : (!isFake && (s.sinceSe + 1 >= BALANCE.seHardCap || Math.random() < rate));
+  // 金光盒封口完美（绝不贴“封口歪”误导玩家退掉必中盒）；普通外观线索：70%真阳性、12%假阳性
+  const suspiciousHint = preRolledSe === true ? false : (isFake ? Math.random() < 0.7 : Math.random() < 0.12);
   const cost = freeUsed ? 0 : boxUnitCost(s, sid, ch);
   return { uid: nextOfferUid++, seriesId: sid, channel: ch, isFake, suspiciousHint, cost, freeUsed, preRolledSe };
 }
@@ -227,7 +230,7 @@ export function addShopXp(s: GameState, amount: number, fromBox: boolean, bypass
     s.shopLevel += 1;
     levelsGained += 1;
   }
-  // 方案甲：主线永不拆店，每次店长升级直接发 +3 星章用于点声望天赋
+  // 方案甲：主线永不拆店，每次店长升级直接发 +4 星章用于点声望天赋
   if (levelsGained > 0) s.prestige += levelsGained * 4; // 升级每级 +4 星章（主线不重开也能稳定攒星）
   return { s, levelsGained };
 }
@@ -245,12 +248,35 @@ export function tickTimers(prev: GameState, dtSeconds: number, now = Date.now())
     promos = randomChannelPromos(); // 风向更换时，三货源促销招牌同步换新
   }
   const gps = shelfGps(prev);
-  return { ...prev, promos, boxXpTimer: timer, boxXpWindow: win, hotSeries: hot, hotUntil: until, gold: prev.gold + gps * dtSeconds, lastSavedAt: now };
+  const next: GameState = { ...prev, promos, boxXpTimer: timer, boxXpWindow: win, hotSeries: hot, hotUntil: until, gold: prev.gold + gps * dtSeconds, lastSavedAt: now };
+  addShopXp(next, (BALANCE.idleXpPerSec ?? 2.5) * dtSeconds, false); // 展柜营业持续产出店长经验（不吃开盒软上限）
+  return next;
 }
 
 function hotMultiplier(s: GameState, sid: SeriesId): number {
+  // 热搜不再翻倍乘现金（防正收益印钞），改为温和的返金加成；小隐藏概率加成在 SP 检定处处理
   if (s.hotSeries !== sid) return 1;
-  return talentLv(s, 'hotBoost') > 0 ? 3 : 2;
+  return talentLv(s, 'hotBoost') > 0 ? 1.2 : 1.12; // 代表 +12% / +20% 加性返金
+}
+
+/** 专属碎片入账：优先记入该公仔自己的专属碎片，满星后溢出部分 1:1 自动转为通用碎片 */
+function addToyShards(s: GameState, toyId: string, amount: number): number {
+  if (amount <= 0) return 0;
+  if (!s.toyShards) s.toyShards = {};
+  if (starLvOf(s, toyId) >= 5) return 0; // 满星后不再产专属碎片，改走现金回收（防碎片内循环）
+  s.toyShards[toyId] = (s.toyShards[toyId] ?? 0) + amount;
+  return amount;
+}
+
+/** 给某公仔支付培养碎片费用：先扣专属碎片，差额自动用通用碎片补齐；不足则不扣并返回 false */
+function spendToyShards(s: GameState, toyId: string, cost: number): boolean {
+  const own = s.toyShards?.[toyId] ?? 0;
+  if (own + s.shards < cost) return false;
+  if (!s.toyShards) s.toyShards = {};
+  const useOwn = Math.min(own, cost);
+  s.toyShards[toyId] = own - useOwn;
+  s.shards -= (cost - useOwn);
+  return true;
 }
 
 function fillEmptyShelfOnly(s: GameState, toyId: string): void {
@@ -287,23 +313,27 @@ function rollQualityIndex(s: GameState, ch: Channel): number {
   return 1;
 }
 
-function settleQualityCash(s: GameState, price: number, hotM: number, qi: number, ch: Channel = 'official'): number {
-  const qMults = BALANCE.qCashMult;
-  let qm = qMults[qi] + (qi === 1 || qi === 2 ? s.upgrades.recycle * 0.035 : 0);
-  if (qi === 0 && talentLv(s, 'q1Shield') > 0) {
-    qm = 0.1; // 严选质检：不扣钱，至少回收 10%
-  }
-  const officialCashMult = ch === 'official' ? 1.1 * (s.promos?.official === 'official_cash' ? 1.25 : 1) : 1;
-  // 折扣渠道返金基数按实付价计算，杜绝半价买全价返套利；免费盒用标准标价
-  return Math.round(price * qm * hotM * officialCashMult);
+function settleQualityCash(s: GameState, price: number, hotM: number, qi: number, ch: Channel = 'official', autoMode = false, freeTicket = false): number {
+  if (freeTicket) return 0; // 免费券盒白拿公仔/碎片/经验，不再返品质现金防套娃
+  // 所有返金加成统一加性合并；自动机享「流水线集采返金」额外 +95% 加性（机器回收效率高，现金流自养）
+  const qmBase = BALANCE.qCashMult[qi];
+  let qm = qi === 0 && talentLv(s, 'q1Shield') > 0 ? 0.1 : qmBase;
+  let bonusPct = 0;
+  if (ch === 'official') bonusPct += 0.10;
+  if (ch === 'official' && s.promos?.official === 'official_cash') bonusPct += 0.25;
+  if (hotM > 1) bonusPct += (hotM - 1);
+  if (autoMode) bonusPct += (BALANCE.autoCashBonus ?? 0.4); // 自动开盒机集采回收加成（数值在 balance.json 调校）
+  const baseCash = price * qm * (1 + bonusPct);
+  const recycleCash = (qi === 1 || qi === 2) ? price * s.upgrades.recycle * 0.008 : 0;
+  return Math.round(baseCash + recycleCash);
 }
 
 /** 核心单盒结算（支持手动预掷盗版命运 offer，或自动机/批量直接掷） */
-function settleCoreBox(s: GameState, sid: SeriesId, ch: Channel, preRolledFake: boolean | undefined, pricePaid: number, forceSE = false, preRolledSe?: boolean, xpScale = 1): DrawResult {
+function settleCoreBox(s: GameState, sid: SeriesId, ch: Channel, preRolledFake: boolean | undefined, pricePaid: number, forceSE = false, preRolledSe?: boolean, xpScale = 1, srFloor = false, shardMult = 1, freeTicket = false): DrawResult {
   const hotM = hotMultiplier(s, sid);
 
   // 1. 盗版假盒检定（必中券 forceSE 护航时直接净化假盒，绝不把券浪费在假盒上）
-  const isFake = !forceSE && (preRolledFake !== undefined ? preRolledFake : Math.random() < fakeProbNow(s, ch));
+  const isFake = !forceSE && !srFloor && (preRolledFake !== undefined ? preRolledFake : Math.random() < fakeProbNow(s, ch));
   if (isFake) {
     s.sinceSe += 1; // 假盒没出大隐藏，大隐藏垫刀照样累加
     s.stats.fakeOpened += 1;
@@ -316,7 +346,8 @@ function settleCoreBox(s: GameState, sid: SeriesId, ch: Channel, preRolledFake: 
     const baseCost = pricePaid > 0 ? pricePaid : boxUnitCost(s, sid, ch);
     const cash = viral ? Math.round(baseCost * 4) : -Math.max(1, Math.round(baseCost * 0.28));
     s.gold = Math.max(0, s.gold + cash);
-    s.shards += 4;
+    const fShards = Math.max(1, Math.round(4 * shardMult));
+    s.shards += fShards; // 假盒给通用碎片（邪神不可升星）
     addShopXp(s, firstBoot ? ((BALANCE as unknown as { xpNewBootleg?: number }).xpNewBootleg ?? 40) : 3 * xpScale, !firstBoot);
     return {
       isFake: true,
@@ -325,14 +356,14 @@ function settleCoreBox(s: GameState, sid: SeriesId, ch: Channel, preRolledFake: 
       seriesId: sid,
       isNew: false,
       cashDelta: cash,
-      shardGain: 4,
+      shardGain: fShards,
       label: viral ? `爆款邪神！+${cash}金` : `买到盗版！扣${Math.abs(cash)}金`,
     };
   }
 
-  // 2. 大隐藏 SE 检定（只有出大隐藏才重置 sinceSe 垫刀）
+  // 2. 大隐藏 SE 检定：实时硬保底永远优先（旧桌盒绝不吞保底）；自然桌盒预掷金光为 true 必出；其余按实时概率
   const rate = currentSeRate(s, sid, ch);
-  const seHit = forceSE || (preRolledSe !== undefined ? preRolledSe : (s.sinceSe + 1 >= BALANCE.seHardCap || Math.random() < rate));
+  const seHit = forceSE || (s.sinceSe + 1 >= BALANCE.seHardCap) || (preRolledSe === true) || (preRolledSe !== false && Math.random() < rate);
   if (seHit) {
     s.sinceSe = 0;
     s.runSe += 1;
@@ -343,9 +374,12 @@ function settleCoreBox(s: GameState, sid: SeriesId, ch: Channel, preRolledFake: 
     s.toys[seToy.id] = { copies: prev + 1 };
     s.unlockedDex[seToy.id] = true;
     s.bestQuality[seToy.id] = 4;
-    const shardSeriesMult = (SERIES_SHARD_MULT_BY_ID[sid] ?? 1);
     const cash = Math.round(SERIES_MAP[sid].price * BALANCE.seJackpotMult);
     s.gold += cash;
+    const gGainRaw = Math.max(1, Math.round((isNew ? 25 : 50) * shardMult));
+    const credited = addToyShards(s, seToy.id, gGainRaw);
+    let cashTotal = cash;
+    if (credited === 0) { const rc = Math.round(SERIES_MAP[sid].price * (BALANCE.maxStarRecyclePct ?? 0.5)); s.gold += rc; cashTotal += rc; }
     fillEmptyShelfOnly(s, seToy.id);
     addShopXp(s, BALANCE.xpNewToy * (isNew ? 2 : 0.6), false);
     return {
@@ -354,15 +388,15 @@ function settleCoreBox(s: GameState, sid: SeriesId, ch: Channel, preRolledFake: 
       quality: 'Q5',
       qualityIndex: 4,
       isNew,
-      cashDelta: cash,
-      shardGain: Math.round((isNew ? 60 : 100) * shardSeriesMult),
-      label: isNew ? `大隐藏·新图鉴 +${cash}金` : `大隐藏！头彩 +${cash}金`,
+      cashDelta: cashTotal,
+      shardGain: credited,
+      label: credited > 0 ? (isNew ? `大隐藏·新图鉴 +${cash}金` : `大隐藏！头彩 +${cash}金`) : `满星大隐藏回收 +${cashTotal}金`,
     };
   }
 
   // 3. SP 小隐藏独立池判定（独立概率，出小隐藏不清零大隐藏垫刀，反而继续帮大隐藏垫刀）
   s.sinceSe += 1;
-  const spRate = BALANCE.spRate ?? 0.015;
+  const spRate = (BALANCE.spRate ?? 0.015) * (s.hotSeries === sid ? (talentLv(s, 'hotBoost') > 0 ? 1.2 : 1.1) : 1) * (srFloor ? 3 : 1);
   if (Math.random() < spRate) {
     const pool = SERIES_MAP[sid].toys.filter((t) => t.rarity === 'SP');
     const toy = pool[Math.floor(Math.random() * pool.length)];
@@ -377,12 +411,12 @@ function settleCoreBox(s: GameState, sid: SeriesId, ch: Channel, preRolledFake: 
     if (improvedQuality) s.bestQuality[toy.id] = qi;
     fillEmptyShelfOnly(s, toy.id);
 
-    // 小隐藏返金按精品/极品区分，大隐藏固定极品档，保证 SE 价值最高
-    const shardSeriesMult = (SERIES_SHARD_MULT_BY_ID[sid] ?? 1);
     const cash = Math.round(SERIES_MAP[sid].price * (qi === 4 ? (BALANCE.spCashGreat ?? 6.5) : (BALANCE.spCashGood ?? 4)));
     s.gold += cash;
-    const shardGain = Math.round((isNew ? 45 : 70) * shardSeriesMult);
-    s.shards += shardGain;
+    const shardRaw = Math.max(1, Math.round(20 * shardMult));
+    const shardGain = addToyShards(s, toy.id, shardRaw);
+    let cashTotal = cash;
+    if (shardGain === 0) { const rc = Math.round(SERIES_MAP[sid].price * (BALANCE.maxStarRecyclePct ?? 0.5)); s.gold += rc; cashTotal += rc; }
     addShopXp(s, isNew ? BALANCE.xpNewToy : 5 * xpScale, !isNew);
 
     // 方案 C：该系列 2 只小隐藏全部点亮（图鉴永久点亮算数），终身赠送 1 张该系列大隐藏必中券
@@ -418,6 +452,7 @@ function settleCoreBox(s: GameState, sid: SeriesId, ch: Channel, preRolledFake: 
   const bw = SERIES_MAP[sid].baseWeights;
   const rr = Math.random() * (bw.N + bw.R + bw.SR);
   targetRarity = rr < bw.N ? 'N' : rr < bw.N + bw.R ? 'R' : 'SR';
+  if (srFloor && targetRarity !== 'SR') targetRarity = 'SR'; // 端盒保典 / 整组 SR 保底
   const pool = SERIES_MAP[sid].toys.filter((t) => t.rarity === targetRarity);
   let toy = pool[Math.floor(Math.random() * pool.length)];
 
@@ -439,14 +474,15 @@ function settleCoreBox(s: GameState, sid: SeriesId, ch: Channel, preRolledFake: 
   if (qi === 0) s.stats.q1PenaltyCount += 1;
 
   const basisPrice = pricePaid > 0 ? pricePaid : boxUnitCost(s, sid, ch);
-  const cashDelta = settleQualityCash(s, basisPrice, hotM, qi, ch);
+  const cashDelta = settleQualityCash(s, basisPrice, hotM, qi, ch, false, freeTicket);
   s.gold = Math.max(0, s.gold + cashDelta);
+  // 专属碎片：首抽点亮也给足基础专属碎片（立即有进度），重复转化按品相倍率
   const baseShard = RARITY_INFO[toy.rarity].shards;
-  // 重复抽到的公仔自动转化为碎片（品相越好转化倍率越高）；首抽给标准点亮碎片
-  const dupMult = BALANCE.dupShardMult ?? [0.5, 1.0, 1.8, 2.8, 4.5];
-  const shardSeriesMult = (SERIES_SHARD_MULT_BY_ID[sid] ?? 1);
-  let shardGain = Math.max(1, Math.round((isNew ? baseShard * 1.5 : baseShard * (dupMult[qi] ?? 1)) * shardSeriesMult));
-  s.shards += shardGain;
+  const dupMult = BALANCE.dupShardMult ?? [0.5, 1.0, 1.5, 2.0, 3.0];
+  const shardRaw = Math.max(1, Math.round((isNew ? baseShard : baseShard * (dupMult[qi] ?? 1)) * shardMult));
+  const shardGain = addToyShards(s, toy.id, shardRaw);
+  let cashDeltaFinal = cashDelta;
+  if (shardGain === 0) { const rc = Math.round(SERIES_MAP[sid].price * (BALANCE.maxStarRecyclePct ?? 0.5)); s.gold = Math.max(0, s.gold + rc); cashDeltaFinal += rc; }
   fillEmptyShelfOnly(s, toy.id);
   addShopXp(s, isNew ? BALANCE.xpNewToy : (improvedQuality ? 14 * xpScale : 3.5 * xpScale), !isNew);
 
@@ -455,25 +491,19 @@ function settleCoreBox(s: GameState, sid: SeriesId, ch: Channel, preRolledFake: 
       ? `残次！倒贴${Math.abs(cashDelta)}金`
       : `${['残次', '普通', '良品', '精品', '极品'][qi]} ${cashDelta >= 0 ? '+' : ''}${cashDelta}金`;
 
-  return { toy, seriesId: sid, quality, qualityIndex: qi, isNew, improvedQuality, cashDelta, shardGain, label };
+  return { toy, seriesId: sid, quality, qualityIndex: qi, isNew, improvedQuality, cashDelta: cashDeltaFinal, shardGain, label: shardGain === 0 ? `满星回收 +${cashDeltaFinal}金` : label };
 }
 
 /** 渠道常驻被动 + 当期促销 + 套装集齐奖励统一后处理（手动、批量、自动机、离线全部走这里，账实一致） */
-function settleOneBox(s: GameState, sid: SeriesId, ch: Channel, preRolledFake: boolean | undefined, pricePaid: number, forceSE = false, preRolledSe?: boolean, xpScale = 1): DrawResult {
-  const r = settleCoreBox(s, sid, ch, preRolledFake, pricePaid, forceSE, preRolledSe, xpScale);
-
-  // 碎片专属与促销加成（在已入账基础上补差额，保证 s.shards 与显示一致）
+function settleOneBox(s: GameState, sid: SeriesId, ch: Channel, preRolledFake: boolean | undefined, pricePaid: number, forceSE = false, preRolledSe?: boolean, xpScale = 1, srFloor = false, freeTicket = false): DrawResult {
+  // 批发专属：专属碎片 +50%（促销再 +60%），直接算入入账碎片，保证 r.shardGain 与实收一致
   let shardMult = 1;
-  if (ch === 'wholesale') shardMult *= 1.5; // 批发常驻专属：碎片 +50%
-  if (ch === 'wholesale' && s.promos?.wholesale === 'wholesale_shard') shardMult *= 1.6; // 促销碎片再 +60%
-  if (r.shardGain > 0 && shardMult !== 1) {
-    const nextShard = Math.max(1, Math.round(r.shardGain * shardMult));
-    s.shards = Math.max(0, s.shards + (nextShard - r.shardGain));
-    r.shardGain = nextShard;
-  }
+  if (ch === 'wholesale') shardMult *= 1.5;
+  if (ch === 'wholesale' && s.promos?.wholesale === 'wholesale_shard') shardMult *= 1.6;
+  const r = settleCoreBox(s, sid, ch, preRolledFake, pricePaid, forceSE, preRolledSe, xpScale, srFloor, shardMult, freeTicket);
 
-  // 官方促销「拆4送1免费券」
-  if (ch === 'official' && s.promos?.official === 'official_gift') {
+  // 官方促销「拆4送1免费券」：只计付费盒，免费券盒本身不凑数（严格付4送1）
+  if (ch === 'official' && s.promos?.official === 'official_gift' && !freeTicket) {
     s.promoCounter = (s.promoCounter ?? 0) + 1;
     if (s.promoCounter >= 4) {
       s.promoCounter = 0;
@@ -520,9 +550,11 @@ export function openManualSingle(prev: GameState, offer: OfferBox): { state: Gam
   }
   const lvBefore = s.shopLevel;
   const results: DrawResult[] = [];
-  const hasTicket = (s.seTickets?.[offer.seriesId] ?? 0) > 0;
+  // 必中券防误吞：已到硬保底、或垫刀 >= softStart+35（115）高软保底、或本盒本身金光必出时，自动保留券不消耗
+  const ticketPityProtected = s.sinceSe >= BALANCE.seSoftStart || s.sinceSe + 1 >= BALANCE.seHardCap || offer.preRolledSe === true;
+  const hasTicket = (s.seTickets?.[offer.seriesId] ?? 0) > 0 && !ticketPityProtected;
   if (hasTicket) s.seTickets[offer.seriesId] -= 1;
-  const firstRes = settleOneBox(s, offer.seriesId, offer.channel, offer.isFake, offer.cost, hasTicket, offer.preRolledSe);
+  const firstRes = settleOneBox(s, offer.seriesId, offer.channel, offer.isFake, offer.cost, hasTicket, offer.preRolledSe, 1, false, offer.freeUsed);
   if (hasTicket) firstRes.ticketUsed = true;
   results.push(firstRes);
   s.runBoxes += 1;
@@ -544,44 +576,39 @@ function prevAutoOrCurrent(s: GameState, sid: SeriesId): SeriesId {
   return isSeriesUnlocked(s, sid) ? sid : 'forest';
 }
 
-/** 五连 / 端盒批量开（进入逐张揭晓界面） */
+/** 五连 / 端盒批量开（进入逐张揭晓界面）：免费券按实付盒数精确扣款，绝不虚高返金基数 */
 export function openBulk(prev: GameState, sid: SeriesId, mode: 'five' | 'case12', ch: Channel): { state: GameState; results: DrawResult[] } {
   const s = cloneState(prev);
   if (!isSeriesUnlocked(s, sid)) throw new Error('locked');
   const count = mode === 'five' ? 5 : 12;
   const freeUsed = Math.min(s.freeBoxes[sid], count);
-  const cost = freeUsed >= count ? 0 : bulkCost(s, sid, mode, ch);
+  const paid = count - freeUsed;
+  const fullGroupCost = bulkCost(s, sid, mode, ch);
+  const cost = paid <= 0 ? 0 : Math.floor(fullGroupCost * paid / count);
   if (s.gold < cost) throw new Error('金币不足');
   s.freeBoxes[sid] = Math.max(0, s.freeBoxes[sid] - freeUsed);
   s.gold -= cost;
 
-  const unitPrice = pricePerPaidUnit(s, sid, mode, ch, count, freeUsed);
+  const paidUnitPrice = paid > 0 ? cost / paid : 0; // 所有付费盒的 pricePaid 之和恰好等于玩家实付 cost
   const results: DrawResult[] = [];
-  const ticketAvail = (s.seTickets?.[sid] ?? 0) > 0;
   for (let i = 0; i < count; i++) {
     let forceSE = false;
-    if (i === 0 && ticketAvail) {
+    const ticketProtected = s.sinceSe >= BALANCE.seSoftStart || s.sinceSe + 1 >= BALANCE.seHardCap;
+    if (i === 0 && (s.seTickets?.[sid] ?? 0) > 0 && !ticketProtected) {
       forceSE = true;
       s.seTickets[sid] -= 1;
     }
-    if (mode === 'case12' && i === count - 1 && talentLv(s, 'caseSE') > 0) forceSE = true;
-    // 五连/端盒最后一盒无 SR/SE 时保底
-    const r = settleOneBox(s, sid, ch, undefined, unitPrice, forceSE);
-    if (i === count - 1 && !results.some((x) => x.toy && (x.toy.rarity === 'SR' || x.toy.rarity === 'SE'))) {
-      // 如果保底未触发 SR，再补偿一次强制 SR 补抽（简化为替换本张品质为良品以上）
-      r.label = r.label; // SE 软保底系统已保障长期
-    }
+    const isLast = i === count - 1;
+    const hasHighSoFar = results.some((x) => x.isSmallHidden || x.toy?.rarity === 'SR' || x.toy?.rarity === 'SE');
+    // 真 SR 保底：端盒带「端盒保典」天赋时最后一盒必 SR+；普通整组若前面无 SR/SP/SE 最后一盒也补 SR
+    const srFloor = isLast && ((mode === 'case12' && talentLv(s, 'caseSE') > 0) || !hasHighSoFar);
+    const priceBasis = i < freeUsed ? 0 : paidUnitPrice;
+    const r = settleOneBox(s, sid, ch, undefined, priceBasis, forceSE, undefined, 1, srFloor, i < freeUsed);
     results.push(r);
   }
   s.runBoxes += count;
   s.lifetimeBoxes += count;
   return { state: s, results };
-}
-
-function pricePerPaidUnit(s: GameState, sid: SeriesId, mode: 'five' | 'case12', ch: Channel, count: number, freeUsed: number): number {
-  const paid = count - freeUsed;
-  if (paid <= 0) return 0;
-  return Math.floor(bulkCost(s, sid, mode, ch) / paid);
 }
 
 /** 自动开盒机单盒 tick（直接自动拆，不生成退货 offer） */
@@ -592,16 +619,17 @@ export function autoPullOne(prev: GameState, sid: SeriesId): { state: GameState;
   // 容错：当前系列买不起时自动改拆买得起的系列，避免机器空转
   if (s.freeBoxes[sid] <= 0 && s.gold < boxUnitCost(s, sid, ch)) {
     const affordable = SERIES_ORDER.filter((u) => isSeriesUnlocked(s, u) && s.gold >= boxUnitCost(s, u, ch)).sort((a, b) => boxUnitCost(s, a, ch) - boxUnitCost(s, b, ch));
-    if (affordable.length) sid = affordable[affordable.length - 1];
+    if (affordable.length) sid = affordable[0]; // 现金吃紧时改拆最便宜系列回血，不把钱包抽空到 0
   }
-  if (s.freeBoxes[sid] > 0) {
+  const usedFree = s.freeBoxes[sid] > 0;
+  const c = boxUnitCost(s, sid, ch);
+  if (usedFree) {
     s.freeBoxes[sid] -= 1;
   } else {
-    const c = boxUnitCost(s, sid, ch);
     if (s.gold < c) return null;
     s.gold -= c;
   }
-  const r = settleOneBox(s, sid, ch, false, 0, false, undefined, 0.45);
+  const r = settleOneBox(s, sid, ch, usedFree ? false : undefined, usedFree ? 0 : c, false, undefined, 1, false, usedFree);
   s.runBoxes += 1;
   s.lifetimeBoxes += 1;
   return { state: s, result: r };
@@ -636,9 +664,8 @@ export function polishBestQuality(prev: GameState, toyId: string): GameState {
   const curQ = prev.bestQuality[toyId] ?? 2;
   if (curQ >= 4) return prev;
   const cost = polishCost(curQ);
-  if (prev.shards < cost) return prev;
   const s = cloneState(prev);
-  s.shards -= cost;
+  if (!spendToyShards(s, toyId, cost)) return prev;
   s.bestQuality[toyId] = curQ + 1;
   return s;
 }
@@ -713,6 +740,7 @@ export function doPrestige(prev: GameState): GameState {
   ns.seTickets = { ...(prev.seTickets ?? {}) };
   ns.seTicketClaimed = [...(prev.seTicketClaimed ?? [])];
   ns.starLv = { ...(prev.starLv ?? {}) }; // 满星升星永久保留，重开也不没收心血
+  ns.toyShards = { ...(prev.toyShards ?? {}) }; // 每款专属碎片同样保留
   ns.bestQuality = { ...(prev.bestQuality ?? {}) }; // 历史最佳品级也永久保留
   ns.decorOwned = [...(prev.decorOwned ?? DEFAULT_DECOR_OWNED)];
   ns.decorEquipped = { ...DEFAULT_DECOR_EQUIPPED, ...(prev.decorEquipped ?? {}) };
@@ -753,48 +781,72 @@ export function starLvOf(s: GameState, toyId: string): number {
   return s.starLv?.[toyId] ?? 1;
 }
 
-/** 碎片升星费用：1->2:30, 2->3:65, 3->4:120, 4->5:200 碎片 */
-export function starUpgradeCost(curStar: number): number {
-  const arr = BALANCE.starUpgradeCosts ?? [0, 40, 95, 200, 360];
-  return arr[Math.max(1, Math.min(4, curStar))] ?? 360;
+/** 碎片升星费用（按稀有度区分：普通卡好升，隐藏高追求）：不足时自动用通用碎片补差 */
+export function starUpgradeCost(curStar: number, rarity: string = 'N'): number {
+  const byR = BALANCE.starCostByRarity;
+  const arr = (byR && byR[rarity]) || BALANCE.starUpgradeCosts || [0, 15, 35, 75, 140];
+  return arr[Math.max(1, Math.min(4, curStar))] ?? 140;
 }
 
 export function upgradeToyStar(prev: GameState, toyId: string): GameState {
   if (!isToyDiscovered(prev, toyId)) return prev;
   const curStar = starLvOf(prev, toyId);
   if (curStar >= 5) return prev;
-  const cost = starUpgradeCost(curStar);
-  if (prev.shards < cost) return prev;
+  const rarity = TOY_MAP[toyId]?.rarity ?? 'N';
+  const cost = starUpgradeCost(curStar, rarity);
   const s = cloneState(prev);
-  s.shards -= cost;
+  if (!spendToyShards(s, toyId, cost)) return prev;
   s.starLv[toyId] = curStar + 1;
   return s;
 }
 
+/** 图鉴/展柜展示用：某公仔专属碎片进度 xxx/xxx（以及通用碎片可抵扣数） */
+export function toyShardInfo(s: GameState, toyId: string): { own: number; universal: number; need: number; curStar: number; maxStar: boolean; canUpgrade: boolean } {
+  const curStar = starLvOf(s, toyId);
+  const maxStar = curStar >= 5;
+  const own = s.toyShards?.[toyId] ?? 0;
+  const rarity = TOY_MAP[toyId]?.rarity ?? 'N';
+  const need = maxStar ? 0 : starUpgradeCost(curStar, rarity);
+  return { own, universal: s.shards, need, curStar, maxStar, canUpgrade: !maxStar && own + s.shards >= need };
+}
+
 export function completedSeriesCount(s: GameState): number {
-  return SERIES_LIST.filter((ser) => ser.toys.every((t) => (s.toys[t.id]?.copies ?? 0) > 0)).length;
+  return SERIES_LIST.filter((ser) => ser.toys.every((t) => isToyDiscovered(s, t.id))).length;
 }
 
 export function isSeriesSetCompleted(s: GameState, sid: SeriesId): boolean {
-  return SERIES_MAP[sid].toys.every((t) => (s.toys[t.id]?.copies ?? 0) > 0);
+  return SERIES_MAP[sid].toys.every((t) => isToyDiscovered(s, t.id));
 }
 
+// 展柜收租参数：按系列盒价与稀有度系数计算（与失控的 t.value 解耦，防后期核裂变）
+export const RARITY_YIELD_MULT: Record<string, number> = { N: 1, R: 1.3, SR: 1.8, SP: 3.0, SE: 5.0 };
+export const WALL_YIELD_RATE = 1; // 兼容测试引用（分段基数直接存于 balance.shelfBaseBySeries）
+
 export function shelfGps(s: GameState): number {
+  const baseMap = BALANCE.shelfBaseBySeries || { forest: 0.6, ocean: 0.95, sweet: 1.4, magma: 2.0, astral: 2.8, cyber: 3.8 };
   let sum = 0;
   for (const tid of s.shelfIds) {
     const t = TOY_MAP[tid];
-    if (!t) continue;
+    if (!t || !t.series) continue;
     const qi = s.bestQuality[tid] ?? 2;
-    const starMult = 1 + (starLvOf(s, tid) - 1) * 0.2;
-    sum += t.value * BALANCE.shelfYieldRate * Q_SHELF_MULT[qi] * starMult;
+    const starMult = 1 + (starLvOf(s, tid) - 1) * 0.12; // 每升 1 星展柜产金 +12%
+    const base = baseMap[t.series] ?? 1;
+    sum += base * (RARITY_YIELD_MULT[t.rarity] ?? 1) * Q_SHELF_MULT[qi] * starMult;
   }
-  // 大玻璃展柜里已陈列的公仔提供基础挂机产出
+  // 大玻璃展柜：仅有效收租展位（caseCapacity）内的陈列提供底座租金（约为墙上的 30%）
   let caseSum = 0;
+  let paidSlots = 0;
+  const cap = caseCapacity(s);
   for (const tid of s.bigCaseIds) {
+    if (paidSlots >= cap) break;
     if ((s.toys[tid]?.copies ?? 0) <= 0) continue;
-    caseSum += BALANCE.caseToyYieldGold * (1 + (starLvOf(s, tid) - 1) * 0.2);
+    const t = TOY_MAP[tid];
+    if (!t || !t.series) continue;
+    paidSlots++;
+    const starM = 1 + (starLvOf(s, tid) - 1) * 0.12;
+    caseSum += (baseMap[t.series] ?? 1) * 0.3 * (RARITY_YIELD_MULT[t.rarity] ?? 1) * starM;
   }
-  const setBonus = 1 + completedSeriesCount(s) * 0.15; // 集齐一套全店挂机 +15%
+  const setBonus = 1 + completedSeriesCount(s) * 0.15; // 图鉴集齐一套全店挂机 +15%
   const vipMult = 1 + talentLv(s, 'vipIncome') * 0.25;
   const bootSum = s.bootShowcaseIds.length * 5;
   const fameMult = 1 + fameShelfBonusPct(s) / 100; // 装修人气只加展柜挂机收金
@@ -848,26 +900,25 @@ export function claimSupply(prev: GameState): GameState {
   if (now - prev.supplyClaimAt < 60000) return prev;
   const s = cloneState(prev);
   s.supplyClaimAt = now;
-  const gift = Math.max(1500, Math.floor(SERIES_MAP.forest.price * (15 + s.shopLevel * 4)));
+  const gift = Math.max(160, Math.round(120 + s.shopLevel * 45));
   s.gold += gift;
-  s.freeBoxes.forest += 4;
-  if (isSeriesUnlocked(s, 'ocean')) s.freeBoxes.ocean += 2;
+  s.freeBoxes.forest += 2;
+  if (isSeriesUnlocked(s, 'ocean')) s.freeBoxes.ocean += 1;
   return s;
 }
 
 export function supplyPackCost(s: GameState, sid: SeriesId): number {
-  return Math.round(boxUnitCost(s, sid, 'official') * 15);
+  return Math.round(boxUnitCost(s, sid, 'official') * 8);
 }
 
-/** 金币加购补给箱：消耗溢出现金换 3 张当前系列免费券 + 升星碎片（无冷却，给后期现金一个出口） */
+/** 金币加购补给箱：消耗现金换 3 张当前系列免费券 + 50 通用碎片（给现金与通用碎片互换一个健康出口） */
 export function buySupplyPack(prev: GameState, sid: SeriesId): GameState | null {
   const s = cloneState(prev);
   const cost = supplyPackCost(s, sid);
   if (s.gold < cost) return null;
   s.gold -= cost;
   s.freeBoxes[sid] = (s.freeBoxes[sid] ?? 0) + 3;
-  const shardBonus = Math.round(30 * (SERIES_SHARD_MULT_BY_ID[sid] ?? 1));
-  s.shards += shardBonus;
+  s.shards += 60;
   return s;
 }
 
@@ -920,42 +971,82 @@ export function applyOffline(prev: GameState, now = Date.now()): { state: GameSt
   s.lastSavedAt = now;
   if (seconds < 60) return { state: s, report: null };
 
-  const baseGold = shelfGps(s) * seconds * 0.65;
-  s.gold += baseGold;
-  let pullGold = 0;
+  const goldStart = s.gold;
+  let machineBudget = 0;
+  let actualBoxes = 0;
   let shardGain = 0;
-  let boxes = 0;
   const newIds: string[] = [];
+  const seenBefore = new Set(Object.keys(s.toys).filter((id) => (s.toys[id]?.copies ?? 0) > 0));
   let seCount = 0;
 
-  // 离线机器按最多 1.2 盒/秒模拟（不会瞬间刷爆等级：经验走同一套每分钟软上限）
-  if (s.upgrades.auto > 0) {
-    const rate = Math.min(1.2, 1 / (autoIntervalSec(s.upgrades.auto) / (1 + talentLv(s, 'autoSpeed') * 0.18)));
-    boxes = Math.min(3000, Math.floor(seconds * rate));
-    const candidates = SERIES_ORDER.filter((sid) => isSeriesUnlocked(s, sid));
-    const sid = isSeriesUnlocked(s, s.autoSeries) ? s.autoSeries : candidates[0] ?? 'forest';
-    for (let i = 0; i < boxes; i++) {
-      if (s.gold < boxUnitCost(s, sid, 'official')) break;
-      s.gold -= boxUnitCost(s, sid, 'official');
-      const g0 = s.gold;
-      const sh0 = s.shards;
-      const beforeOwnedKeys = new Set(Object.keys(s.toys));
-      const r = settleOneBox(s, sid, 'official', false, 0);
-      s.runBoxes += 1;
-      s.lifetimeBoxes += 1;
-      if (r.toy && !beforeOwnedKeys.has(r.toy.id)) newIds.push(r.toy.id);
-      if (r.toy && r.toy.rarity === 'SE') seCount += 1;
-      pullGold += s.gold - g0;
-      shardGain += s.shards - sh0;
+  type MUnit = { series: SeriesId; interval: number; acc: number };
+  const machines: MUnit[] = [];
+  const speedMult = 1 + talentLv(s, 'autoSpeed') * 0.08;
+  const intSec = autoIntervalSec(s.upgrades.auto) / speedMult;
+  if (s.upgrades.auto > 0 && s.autoEnabled) machines.push({ series: s.autoSeries, interval: intSec, acc: 0 });
+  if (s.upgrades.auto > 0 && talentLv(s, 'secondMachine') > 0 && s.autoEnabled2) machines.push({ series: s.autoSeries2, interval: intSec, acc: 0 });
+
+  let gps = shelfGps(s);
+  for (let sec = 1; sec <= Math.floor(seconds); sec++) {
+    s.gold += gps * 0.55;
+    machineBudget += gps * 0.45;
+    addShopXp(s, BALANCE.idleXpPerSec ?? 2.5, false);
+    s.boxXpTimer += 1;
+    if (s.boxXpTimer >= 60) {
+      s.boxXpTimer = 0;
+      s.boxXpWindow = 0;
+      gps = shelfGps(s);
+    }
+    if (sec % 180 === 0) {
+      s.hotSeries = SERIES_ORDER[(SERIES_ORDER.indexOf(s.hotSeries) + 1) % SERIES_ORDER.length];
+      s.promos = randomChannelPromos();
+    }
+
+    for (const m of machines) {
+      m.acc += 1;
+      let guard = 0;
+      while (m.acc >= m.interval && guard < 30) {
+        m.acc -= m.interval;
+        guard++;
+        let sid = m.series;
+        const candidates = SERIES_ORDER.filter((u) => isSeriesUnlocked(s, u));
+        if (!isSeriesUnlocked(s, sid)) sid = candidates[candidates.length - 1] ?? 'forest';
+        let unitCost = boxUnitCost(s, sid, 'official');
+        const initialFree = s.freeBoxes[sid] > 0;
+        if (!initialFree && machineBudget < unitCost) {
+          const affordable = candidates.filter((u) => machineBudget >= boxUnitCost(s, u, 'official')).sort((a, b) => boxUnitCost(s, a, 'official') - boxUnitCost(s, b, 'official'));
+          if (affordable.length) { sid = affordable[affordable.length - 1]; unitCost = boxUnitCost(s, sid, 'official'); }
+          else { m.acc = 0; break; }
+        }
+        const finalUseFree = s.freeBoxes[sid] > 0;
+        if (finalUseFree) s.freeBoxes[sid] -= 1;
+        else machineBudget -= unitCost;
+        const gB = s.gold;
+        const r = settleOneBox(s, sid, 'official', finalUseFree ? false : undefined, finalUseFree ? 0 : unitCost, false, undefined, 1, false, finalUseFree);
+        const dG = s.gold - gB;
+        machineBudget += dG;
+        s.gold = gB;
+        s.runBoxes += 1;
+        s.lifetimeBoxes += 1;
+        actualBoxes += 1;
+        shardGain += r.shardGain;
+        if (r.toy) {
+          if (!seenBefore.has(r.toy.id)) { newIds.push(r.toy.id); seenBefore.add(r.toy.id); }
+          if (r.toy.rarity === 'SE') seCount += 1;
+        }
+      }
+      if (m.acc > m.interval * 3) m.acc = 0;
     }
   }
+  s.gold += machineBudget;
+  s.hotUntil = now + 180000;
 
   return {
     state: s,
     report: {
       seconds,
-      boxesOpened: boxes,
-      goldTotal: baseGold + pullGold,
+      boxesOpened: actualBoxes,
+      goldTotal: Math.round(s.gold - goldStart),
       shardsTotal: shardGain,
       newToys: newIds.slice(0, 6).map((id) => TOY_MAP[id]?.name ?? id),
       seCount,
@@ -996,6 +1087,7 @@ export function loadState(): { state: GameState; report: OfflineReport | null } 
       talents: { ...(p.talents ?? {}) },
       unlockedDex: { ...(p.unlockedDex ?? {}) },
       starLv: { ...(p.starLv ?? {}) },
+      toyShards: { ...(p.toyShards ?? {}) },
       promos: { ...randomChannelPromos(), ...(p.promos ?? {}) },
       promoCounter: typeof p.promoCounter === 'number' ? p.promoCounter : 0,
       decorOwned: Array.isArray(p.decorOwned) ? Array.from(new Set([...DEFAULT_DECOR_OWNED, ...p.decorOwned])) : [...DEFAULT_DECOR_OWNED],
