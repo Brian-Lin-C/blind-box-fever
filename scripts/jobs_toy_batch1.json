@@ -1,0 +1,64 @@
+[
+  {
+    "name": "anchor_jelly",
+    "size": "1024x1024",
+    "background": "transparent",
+    "output": "E:\\LC\\Documents\\Kimi\\Workspaces\\增量游戏\\critter-packs/art_raw/toys_anchor/anchor_jelly.png",
+    "description": "A chubby round baby jellyfish toy figure with a translucent glossy aqua-blue jelly dome head and tiny pink blush cheeks, cute stubby tentacles tucked underneath, translucent jelly candy material with pearlescent sheen, super cute designer vinyl toy blind box figure, Pop Mart style art toy, 3D product render, chibi proportions big round head (2.5 head-to-body ratio), huge glossy sparkling eyes with bright highlights, rosy blush cheeks, matte soft-touch vinyl material, soft studio lighting, single centered figure with generous margins on all sides, isolated on transparent background, NO text, NO letters, NO box, NO watermark"
+  },
+  {
+    "name": "anchor_mecha",
+    "size": "1024x1024",
+    "background": "transparent",
+    "output": "E:\\LC\\Documents\\Kimi\\Workspaces\\增量游戏\\critter-packs/art_raw/toys_anchor/anchor_mecha.png",
+    "description": "A cool chibi mecha robot art toy with rounded-square charcoal red armor plates, glowing cyan visor eyes, tiny golden horns on helmet, holding a small glowing energy blade, glossy plastic and metallic toy paint finish, slightly chunky 2.5 head-to-body robot proportions, super cute designer vinyl toy blind box figure, Pop Mart style art toy, 3D product render, chibi proportions big round head (2.5 head-to-body ratio), huge glossy sparkling eyes with bright highlights, rosy blush cheeks, matte soft-touch vinyl material, soft studio lighting, single centered figure with generous margins on all sides, isolated on transparent background, NO text, NO letters, NO box, NO watermark"
+  },
+  {
+    "name": "anchor_astro",
+    "size": "1024x1024",
+    "background": "transparent",
+    "output": "E:\\LC\\Documents\\Kimi\\Workspaces\\增量游戏\\critter-packs/art_raw/toys_anchor/anchor_astro.png",
+    "description": "A cute little royal star knight unicorn figure wearing royal blue and gold ornate armor, tiny golden crown, holding a sparkling star wand, pearlescent white and royal blue vinyl with gold metallic trim, super cute designer vinyl toy blind box figure, Pop Mart style art toy, 3D product render, chibi proportions big round head (2.5 head-to-body ratio), huge glossy sparkling eyes with bright highlights, rosy blush cheeks, matte soft-touch vinyl material, soft studio lighting, single centered figure with generous margins on all sides, isolated on transparent background, NO text, NO letters, NO box, NO watermark"
+  },
+  {
+    "name": "box_forest",
+    "size": "1024x1024",
+    "background": "transparent",
+    "output": "E:\\LC\\Documents\\Kimi\\Workspaces\\增量游戏\\critter-packs/art_raw/boxes/box_forest.png",
+    "description": "A cute square blind box packaging carton, 3D product render, soft mint cream pastel paper box with gold foil clover patterns, a large satin mint green ribbon loop handle sticking out of the top, a clear display window on front with a subtle cute creature silhouette inside, golden corner protectors, centered with generous margins, isolated on transparent background, NO text, NO letters, NO watermark"
+  },
+  {
+    "name": "box_ocean",
+    "size": "1024x1024",
+    "background": "transparent",
+    "output": "E:\\LC\\Documents\\Kimi\\Workspaces\\增量游戏\\critter-packs/art_raw/boxes/box_ocean.png",
+    "description": "A cute square blind box packaging carton, 3D product render, pearlescent sky-blue and pink pastel paper box with gold foil wave patterns, a large satin sky-blue ribbon loop handle sticking out of the top, a clear display window on front with a subtle cute jellyfish silhouette inside, silver-gold corner protectors, centered with generous margins, isolated on transparent background, NO text, NO letters, NO watermark"
+  },
+  {
+    "name": "box_mecha",
+    "size": "1024x1024",
+    "background": "transparent",
+    "output": "E:\\LC\\Documents\\Kimi\\Workspaces\\增量游戏\\critter-packs/art_raw/boxes/box_mecha.png",
+    "description": "A cool angular blind box packaging carton, 3D product render, matte charcoal black and crimson red paper box with gold foil circuit patterns, a large black-and-gold ribbon loop handle sticking out of the top, a clear display window on front with a subtle robot silhouette inside, metallic gold corner protectors, centered with generous margins, isolated on transparent background, NO text, NO letters, NO watermark"
+  },
+  {
+    "name": "box_astral",
+    "size": "1024x1024",
+    "background": "transparent",
+    "output": "E:\\LC\\Documents\\Kimi\\Workspaces\\增量游戏\\critter-packs/art_raw/boxes/box_astral.png",
+    "description": "A luxurious square blind box packaging carton, 3D product render, royal violet purple and deep midnight blue paper box with ornate gold foil constellations, a large satin royal purple ribbon loop handle sticking out of the top, a clear display window on front with a subtle unicorn silhouette inside, shiny gold corner protectors, centered with generous margins, isolated on transparent background, NO text, NO letters, NO watermark"
+  },
+  {
+    "name": "auto_machine",
+    "size": "1024x1024",
+    "background": "transparent",
+    "output": "E:\\LC\\Documents\\Kimi\\Workspaces\\增量游戏\\critter-packs/art_raw/misc/auto_machine.png",
+    "description": "A cute retro-futuristic automatic blind box unboxing machine art prop, 3D vinyl toy factory machine style, mint cream and brass body, a slot on the left side swallowing tiny boxes, an open exit chute on the right side where cute toys pop out, a small glowing green digital screen at the top front, round chrome dials and pipes, chunky toy-like design, centered with generous margins, isolated on transparent background, NO text, NO letters, NO watermark"
+  },
+  {
+    "name": "toy_table",
+    "size": "1920x1088",
+    "output": "E:\\LC\\Documents\\Kimi\\Workspaces\\增量游戏\\critter-packs/art_raw/misc/toy_table.png",
+    "description": "Wide clean game background plate of a cozy bright designer toy collector studio desk: a large warm light-oak wooden tabletop with smooth pale cream wood grain filling the center 80 percent, softly blurred pastel shelves with empty display boxes in the far background, warm soft morning window light and gentle shadows, premium blind box toy photography set aesthetic, clean uncluttered center surface for placing figurines, NO objects on the center table, NO text, NO letters, NO watermark"
+  }
+]

@@ -1,0 +1,66 @@
+[
+  {
+    "name": "anchor_forest",
+    "size": "1024x1536",
+    "output": "E:\\LC\\Documents\\Kimi\\Workspaces\\增量游戏\\critter-packs/art_raw/anchors/anchor_forest.png",
+    "description": "A majestic mythical forest emperor beast: a gentle glowing moss-covered stag spirit with huge branching antlers adorned with tiny glowing flowers, mushrooms and golden amber orbs, surrounded by floating green leaves and fireflies, deep emerald and warm amber bokeh background, premium fantasy collectible card illustration, Studio Ghibli meets modern fantasy TCG art style, polished digital painting, soft painterly brushwork, vibrant rich colors, glowing rim light, full body centered composition, NO text, NO letters, NO numbers, NO card frame, NO border, NO watermark"
+  },
+  {
+    "name": "anchor_magma",
+    "size": "1024x1536",
+    "output": "E:\\LC\\Documents\\Kimi\\Workspaces\\增量游戏\\critter-packs/art_raw/anchors/anchor_magma.png",
+    "description": "A legendary mythical fire beast: a regal phoenix-lion cub with flowing crimson and golden flame feathers, obsidian horns, molten lava cracks glowing on its fur, sparks and embers swirling around, dark volcanic crimson background, premium fantasy collectible card illustration, Studio Ghibli meets modern fantasy TCG art style, polished digital painting, soft painterly brushwork, vibrant rich colors, glowing rim light, full body centered composition, NO text, NO letters, NO numbers, NO card frame, NO border, NO watermark"
+  },
+  {
+    "name": "anchor_ocean",
+    "size": "1024x1536",
+    "output": "E:\\LC\\Documents\\Kimi\\Workspaces\\增量游戏\\critter-packs/art_raw/anchors/anchor_ocean.png",
+    "description": "A mythical ocean leviathan spirit: a graceful giant baby whale-serpent with translucent pearl-blue scales, glowing cyan runes, coral and pearl crown, swimming amid swirling turquoise water ribbons and bubbles, deep sapphire ocean background, premium fantasy collectible card illustration, Studio Ghibli meets modern fantasy TCG art style, polished digital painting, soft painterly brushwork, vibrant rich colors, glowing rim light, full body centered composition, NO text, NO letters, NO numbers, NO card frame, NO border, NO watermark"
+  },
+  {
+    "name": "anchor_astral",
+    "size": "1024x1536",
+    "output": "E:\\LC\\Documents\\Kimi\\Workspaces\\增量游戏\\critter-packs/art_raw/anchors/anchor_astral.png",
+    "description": "A celestial cosmic dragon spirit with shimmering violet and midnight-blue scales, golden star rings orbiting its body, constellation markings, stardust flowing from its mane, purple and gold nebula starfield background, premium fantasy collectible card illustration, Studio Ghibli meets modern fantasy TCG art style, polished digital painting, soft painterly brushwork, vibrant rich colors, glowing rim light, full body centered composition, NO text, NO letters, NO numbers, NO card frame, NO border, NO watermark"
+  },
+  {
+    "name": "card_back",
+    "size": "1024x1536",
+    "output": "E:\\LC\\Documents\\Kimi\\Workspaces\\增量游戏\\critter-packs/art_raw/misc/card_back.png",
+    "description": "Ornate symmetrical collectible card back design, art-nouveau golden filigree border with star, crescent moon and tiny paw motifs, deep midnight indigo velvet center with a glowing golden arcane magic circle and star constellation emblem, luxury gold foil texture, flat 2D vertical illustration, rich jewel tones, NO text, NO letters, NO watermark"
+  },
+  {
+    "name": "pack_forest",
+    "size": "1024x1536",
+    "background": "transparent",
+    "output": "E:\\LC\\Documents\\Kimi\\Workspaces\\增量游戏\\critter-packs/art_raw/packs/pack_forest.png",
+    "description": "A single glossy sealed foil trading card booster pack, vertical orientation, front view, mossy emerald green metallic foil wrapper with ornate gold leaf vines pattern and a cute golden stag-leaf emblem in the center, studio lighting, crisp edges, isolated object, NO text, NO letters, NO words"
+  },
+  {
+    "name": "pack_magma",
+    "size": "1024x1536",
+    "background": "transparent",
+    "output": "E:\\LC\\Documents\\Kimi\\Workspaces\\增量游戏\\critter-packs/art_raw/packs/pack_magma.png",
+    "description": "A single glossy sealed foil trading card booster pack, vertical orientation, front view, molten crimson red and black obsidian metallic foil wrapper with golden magma vein patterns and a golden flame emblem in the center, studio lighting, crisp edges, isolated object, NO text, NO letters, NO words"
+  },
+  {
+    "name": "pack_ocean",
+    "size": "1024x1536",
+    "background": "transparent",
+    "output": "E:\\LC\\Documents\\Kimi\\Workspaces\\增量游戏\\critter-packs/art_raw/packs/pack_ocean.png",
+    "description": "A single glossy sealed foil trading card booster pack, vertical orientation, front view, shimmering turquoise blue and pearl iridescent foil wrapper with silver wave patterns and a golden seashell pearl emblem in the center, studio lighting, crisp edges, isolated object, NO text, NO letters, NO words"
+  },
+  {
+    "name": "pack_astral",
+    "size": "1024x1536",
+    "background": "transparent",
+    "output": "E:\\LC\\Documents\\Kimi\\Workspaces\\增量游戏\\critter-packs/art_raw/packs/pack_astral.png",
+    "description": "A single glossy sealed foil trading card booster pack, vertical orientation, front view, deep violet purple holographic metallic foil wrapper with golden star constellation patterns and a golden celestial dragon emblem in the center, studio lighting, crisp edges, isolated object, NO text, NO letters, NO words"
+  },
+  {
+    "name": "bg_main",
+    "size": "1920x1088",
+    "output": "E:\\LC\\Documents\\Kimi\\Workspaces\\增量游戏\\critter-packs/art_raw/misc/bg_main.png",
+    "description": "Wide panoramic cozy fantasy card collector workshop at night, warm candlelit wooden interior, shelves with glowing potions, crystals and stacked card boxes, deep indigo starry night sky visible through arched windows, soft depth of field, Ghibli-inspired painterly background art, atmospheric dark vignette, uncluttered center space, NO text, NO characters, NO watermark"
+  }
+]

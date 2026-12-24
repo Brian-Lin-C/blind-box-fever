@@ -1,0 +1,15 @@
+[
+  {
+    "name": "table_felt",
+    "size": "1920x1088",
+    "output": "E:\\LC\\Documents\\Kimi\\Workspaces\\增量游戏\\critter-packs/art_raw/misc/table_felt.png",
+    "description": "Top-down wide fantasy card game table background plate for a premium indie game: rich deep emerald green velvet felt playing surface filling the center with subtle ornate golden damask watermark pattern, framed by a carved dark walnut wood border with antique gold corner filigree ornaments, warm soft lantern light pool illuminating the center, gentle dark vignette at edges, Studio Ghibli meets Balatro felt table aesthetic, ultra clean empty center for gameplay, NO cards, NO objects on felt, NO text, NO letters, NO watermark"
+  },
+  {
+    "name": "logo_crest",
+    "size": "1024x1024",
+    "background": "transparent",
+    "output": "E:\\LC\\Documents\\Kimi\\Workspaces\\增量游戏\\critter-packs/art_raw/misc/logo_crest.png",
+    "description": "Luxury fantasy card game emblem logo icon: an ornate antique gold crest frame shaped like a shield with filigree wings, inside a glowing golden star and an open magical card pack emitting stardust and tiny crystal gems, jewel emerald accents, polished game icon illustration, centered, isolated object on transparent background, NO text, NO letters"
+  }
+]

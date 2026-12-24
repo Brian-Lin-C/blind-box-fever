@@ -1,0 +1,94 @@
+{
+  "qWeights": [
+    16,
+    38,
+    26,
+    17,
+    3
+  ],
+  "qCashMult": [
+    -0.3,
+    0.2,
+    0.6,
+    1.6,
+    4.5
+  ],
+  "seBase": [
+    0.006,
+    0.008,
+    0.01,
+    0.013
+  ],
+  "seSoftStart": 80,
+  "seSoftStep": 0.006,
+  "seHardCap": 135,
+  "seJackpotMult": 12,
+  "shelfYieldRate": 0.006,
+  "caseToyYieldGold": 3,
+  "handBaseInterval": 0.65,
+  "handStepFactor": 0.87,
+  "autoUnlockCost": 450,
+  "autoBaseInterval": 1.8,
+  "autoStepFactor": 0.86,
+  "newToyDiscoverMult": 0.5,
+  "unlockLevels": {
+    "chain": 5,
+    "ocean": 3,
+    "sweet": 6,
+    "magma": 8,
+    "astral": 13,
+    "cyber": 17,
+    "showcase": 4,
+    "prestige": 19
+  },
+  "xpPerLevelBase": 175,
+  "xpLevelGrowth": 1.11,
+  "xpNewToy": 30,
+  "xpBoxSoftCapPerMin": 150,
+  "xpUpgradeDone": 35,
+  "xpNewBootleg": 45,
+  "xpImprovedQuality": 12,
+  "channel": {
+    "official": {
+      "priceMult": 1.0,
+      "fakeProb": 0.0,
+      "seMult": 1.0,
+      "qShift": 0
+    },
+    "wholesale": {
+      "priceMult": 0.8,
+      "fakeProb": 0.04,
+      "seMult": 1.0,
+      "qShift": 0
+    },
+    "shady": {
+      "priceMult": 0.5,
+      "fakeProb": 0.22,
+      "seMult": 1.0,
+      "qShift": 9
+    }
+  },
+  "spRate": 0.015,
+  "starUpgradeCosts": [
+    0,
+    1200,
+    2800,
+    5800,
+    9500
+  ],
+  "dupShardMult": [
+    0.5,
+    1.0,
+    1.5,
+    2.0,
+    3.0
+  ],
+  "seriesShardMult": [
+    1.0,
+    1.6,
+    2.4,
+    3.5,
+    5.0,
+    8.0
+  ]
+}

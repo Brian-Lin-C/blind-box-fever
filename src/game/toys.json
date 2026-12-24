@@ -1,0 +1,778 @@
+[
+  {
+    "id": "forest",
+    "name": "森林茶会",
+    "enName": "Sylvan Tea Party",
+    "tagline": "奶油薄荷色系 · 软萌下午茶公仔",
+    "price": 60,
+    "unlockBoxes": 0,
+    "accent": "#34d399",
+    "accent2": "#f9a8d4",
+    "panelBg": "linear-gradient(90deg, #1b4a35 0%, #122d20 100%)",
+    "seChance": 0.016,
+    "baseWeights": {
+      "N": 68,
+      "R": 26,
+      "SR": 6
+    },
+    "materialPrompt": "matte soft-touch pastel vinyl material with velvety smooth finish, cream and pastel green palette",
+    "refKey": "forest",
+    "toys": [
+      {
+        "id": "ft_01",
+        "name": "四叶草小龙",
+        "rarity": "N",
+        "value": 35,
+        "subject": "a chubby round baby sprout dragon hugging a tiny clover leaf with stubby little paws and a tiny green sprout on its head, soft pastel mint color"
+      },
+      {
+        "id": "ft_02",
+        "name": "草莓团兔",
+        "rarity": "N",
+        "value": 35,
+        "subject": "a chubby round white bunny with strawberry-pink inner ears wearing a red strawberry cap with a tiny green leaf on top, holding a tiny strawberry"
+      },
+      {
+        "id": "ft_03",
+        "name": "蘑菇茶杯仔",
+        "rarity": "N",
+        "value": 35,
+        "subject": "a tiny cream mushroom character peeking out of a pastel pink porcelain teacup, red mushroom cap with cream dots, tiny shy smile"
+      },
+      {
+        "id": "ft_04",
+        "name": "蜂蜜罐小熊",
+        "rarity": "N",
+        "value": 36,
+        "subject": "a round honey-brown bear cub hugging a golden honey pot with a little drop of honey on its nose, warm cream belly"
+      },
+      {
+        "id": "ft_05",
+        "name": "松果松鼠",
+        "rarity": "N",
+        "value": 35,
+        "subject": "a chubby chestnut squirrel holding a big pinecone, fluffy curled tail like a soft pastry swirl, tiny pink cheeks"
+      },
+      {
+        "id": "ft_06",
+        "name": "布丁柴犬",
+        "rarity": "N",
+        "value": 38,
+        "subject": "a round caramel-cream shiba inu dog shaped like a soft pudding with a tiny brown caramel beret on its head"
+      },
+      {
+        "id": "ft_07",
+        "name": "珍珠奶茶考拉",
+        "rarity": "R",
+        "value": 110,
+        "subject": "a round grey koala figure hugging a giant boba milk tea cup with glossy black tapioca pearls, sleepy happy eyes, pastel cream and cocoa palette"
+      },
+      {
+        "id": "ft_08",
+        "name": "马卡龙猫",
+        "rarity": "R",
+        "value": 115,
+        "subject": "a pastel pink and mint macaron cat figure, round cat head sandwiched between two pastel macaron shells with cream filling ruffle"
+      },
+      {
+        "id": "ft_09",
+        "name": "抹茶团子企鹅",
+        "rarity": "R",
+        "value": 120,
+        "subject": "three little mochi dango penguins stacked together (white, pink, matcha green) on a wooden skewer base, glossy mochi soft vinyl texture"
+      },
+      {
+        "id": "ft_10",
+        "name": "曲奇柯基",
+        "rarity": "R",
+        "value": 118,
+        "subject": "a round chubby corgi wearing a golden butter cookie collar with chocolate chip spots, tiny strawberry sauce drizzle"
+      },
+      {
+        "id": "ft_11",
+        "name": "奶油独角兽",
+        "rarity": "SR",
+        "value": 420,
+        "subject": "a dreamy pastel cream unicorn with a swirled pink-and-mint ice-cream cone horn and flowing strawberry milk mane, sparkling starry eyes"
+      },
+      {
+        "id": "ft_12",
+        "name": "月光小鹿",
+        "rarity": "SR",
+        "value": 450,
+        "subject": "an elegant pastel lavender-white fawn with golden antlers tipped with tiny glowing teacups and daisy flowers, silk ribbon bow around neck"
+      },
+      {
+        "id": "ft_sp1",
+        "name": "森语·四叶灵狐",
+        "rarity": "SP",
+        "value": 1250,
+        "subject": "a mystical baby spirit fox with pearlescent mint-white fur, oversized fluffy tail shaped like a four-leaf clover, golden leaf tiara, sitting on a mossy crystal rock with tiny glowing clovers floating around it",
+        "chaser": true
+      },
+      {
+        "id": "ft_sp2",
+        "name": "苔光·蘑菇精灵使",
+        "rarity": "SP",
+        "value": 1250,
+        "subject": "a cute forest mushroom sprite keeper with a glossy emerald and gold spotted mushroom cap hat, holding a tiny glowing lantern staff, wearing a leafy cape with gold embroidery, standing on a flower stump",
+        "chaser": true
+      },
+      {
+        "id": "ft_se",
+        "name": "森王·金穗鹿灵",
+        "rarity": "SE",
+        "value": 3800,
+        "chaser": true,
+        "subject": "a majestic luxury secret chaser deer spirit figure with pearlescent ivory vinyl body, giant ornate golden chrome antlers decorated with pink gems and tiny golden crowns, wearing a royal translucent emerald cape with gold trim, standing on a golden mushroom pedestal base"
+      }
+    ],
+    "specLabel": "经典标准盲盒",
+    "specDesc": "软萌搪胶小娃，轻松入门收藏"
+  },
+  {
+    "id": "ocean",
+    "name": "深海果冻",
+    "enName": "Abyssal Jelly",
+    "tagline": "半透果冻珠光 · Q弹治愈海灵",
+    "price": 260,
+    "unlockBoxes": 20,
+    "accent": "#38bdf8",
+    "accent2": "#f0abfc",
+    "panelBg": "linear-gradient(90deg, #163c59 0%, #0d2235 100%)",
+    "seChance": 0.022,
+    "baseWeights": {
+      "N": 55,
+      "R": 33,
+      "SR": 12
+    },
+    "materialPrompt": "translucent glossy jelly candy vinyl material with pearlescent iridescent sheen and internal bubbles",
+    "refKey": "ocean",
+    "toys": [
+      {
+        "id": "oc_01",
+        "name": "泡泡小章鱼",
+        "rarity": "N",
+        "value": 140,
+        "subject": "a chubby translucent sky-blue jelly octopus with round glossy head, tiny curled tentacles and little floating bubble spheres around it"
+      },
+      {
+        "id": "oc_02",
+        "name": "果冻水母宝",
+        "rarity": "N",
+        "value": 140,
+        "subject": "a cute pastel pink translucent jellyfish with a jelly dome cap and soft wavy ribbon tentacles, tiny star inside its head"
+      },
+      {
+        "id": "oc_03",
+        "name": "珍珠贝壳豚",
+        "rarity": "N",
+        "value": 145,
+        "subject": "a chubby pearl-white dolphin popping out of a pastel lavender open clam shell, pearl beads floating nearby"
+      },
+      {
+        "id": "oc_04",
+        "name": "软糖小海獭",
+        "rarity": "N",
+        "value": 142,
+        "subject": "a chubby sea otter pup made of soft peach gummy candy holding a mint blue seashell, floating on a tiny water ring"
+      },
+      {
+        "id": "oc_05",
+        "name": "冰蓝海星崽",
+        "rarity": "N",
+        "value": 140,
+        "subject": "a cute plump five-point starfish baby in aqua blue with lighter blue polka dots and big happy eyes"
+      },
+      {
+        "id": "oc_06",
+        "name": "玻璃小海龟",
+        "rarity": "N",
+        "value": 150,
+        "subject": "a tiny sea turtle with a translucent teal glass shell showing golden bubbles inside and cream flippers"
+      },
+      {
+        "id": "oc_07",
+        "name": "果冻粉海豚",
+        "rarity": "R",
+        "value": 430,
+        "subject": "a glossy sakura-pink translucent jelly dolphin leaping out of a splash ring of clear blue jelly water"
+      },
+      {
+        "id": "oc_08",
+        "name": "月光海螺精",
+        "rarity": "R",
+        "value": 450,
+        "subject": "a pearlescent iridescent conch shell spirit with a cute little face peeking out, glowing moonstone shimmer"
+      },
+      {
+        "id": "oc_09",
+        "name": "珊瑚独角兽鱼",
+        "rarity": "R",
+        "value": 460,
+        "subject": "a pastel coral-pink narwhal with a rainbow pearlescent horn and tiny heart-shaped tail fins"
+      },
+      {
+        "id": "oc_10",
+        "name": "蓝闪玻璃鲸",
+        "rarity": "R",
+        "value": 470,
+        "subject": "a plump baby whale made of deep sapphire glass with glowing cyan bioluminescent spots and crystal water spray"
+      },
+      {
+        "id": "oc_11",
+        "name": "彩虹人鱼姬",
+        "rarity": "SR",
+        "value": 1580,
+        "subject": "an adorable chibi mermaid princess figure with a shimmering pastel rainbow iridescent fish tail, pearl tiara, holding a glowing sea pearl"
+      },
+      {
+        "id": "oc_12",
+        "name": "冰晶海马王",
+        "rarity": "SR",
+        "value": 1680,
+        "subject": "an ornate ice-crystal blue seahorse with frosted crystal fins and tiny gold crown, clear icy sheen"
+      },
+      {
+        "id": "oc_sp1",
+        "name": "星砂·海马骑士",
+        "rarity": "SP",
+        "value": 5600,
+        "subject": "an adorable chibi baby seahorse knight wearing pearlescent white and gold armor with tiny seashell crest, holding a tiny coral trident, surrounded by glowing golden star sand bubbles",
+        "chaser": true
+      },
+      {
+        "id": "oc_sp2",
+        "name": "荧光·珊瑚精灵蟹",
+        "rarity": "SP",
+        "value": 5600,
+        "subject": "a chubby cute coral spirit crab with iridescent pink-violet glowing coral antlers on its shell, holding a tiny glowing pearl bubble, pearlescent aqua legs",
+        "chaser": true
+      },
+      {
+        "id": "oc_se",
+        "name": "琉璃·彩虹水母公主",
+        "rarity": "SE",
+        "value": 14000,
+        "chaser": true,
+        "subject": "a breathtaking luxury secret chaser jellyfish princess figure with a giant iridescent rainbow transparent dome dress filled with floating golden stars and pink petals, pearl and gold filigree tiara, glossy jelly material and gold trim, standing on a pearl-white seashell water-wave base"
+      }
+    ],
+    "specLabel": "晶透水光工艺",
+    "specDesc": "半透明果冻材质与珠光内闪"
+  },
+  {
+    "id": "sweet",
+    "name": "甜心烘焙坊",
+    "enName": "Sugar Bakery Lab",
+    "tagline": "草莓奶油涂装 · 手作糖霜甜蜜公仔",
+    "price": 520,
+    "accent": "#f472b6",
+    "accent2": "#fbbf24",
+    "baseWeights": {
+      "N": 64,
+      "R": 29,
+      "SR": 7
+    },
+    "materialPrompt": "glossy candy-glaze pastel vinyl material with creamy smooth frosting paint finish, strawberry pink, butter cream and caramel palette accents",
+    "specLabel": "彩绘糖霜工艺",
+    "specDesc": "手工级糖霜淋面涂装，光泽更甜润",
+    "toys": [
+      {
+        "id": "sw_01",
+        "name": "草莓蛋糕猫",
+        "rarity": "N",
+        "value": 220,
+        "subject": "a tiny cream kitten sitting inside a slice of strawberry shortcake with whipped cream frosting and a red strawberry on its head"
+      },
+      {
+        "id": "sw_02",
+        "name": "马卡龙兔兔",
+        "rarity": "N",
+        "value": 220,
+        "subject": "a chubby round white bunny hugging a pastel pink macaron shell, tiny pastel mint bow"
+      },
+      {
+        "id": "sw_03",
+        "name": "布丁摇摇熊",
+        "rarity": "N",
+        "value": 220,
+        "subject": "a round butter-yellow baby bear wearing a glossy caramel pudding cup as a hat, holding a tiny silver spoon"
+      },
+      {
+        "id": "sw_04",
+        "name": "可颂卷卷柴",
+        "rarity": "N",
+        "value": 220,
+        "subject": "a chubby cute shiba inu puppy wrapped snugly in a golden flaky croissant pastry roll"
+      },
+      {
+        "id": "sw_05",
+        "name": "曲奇饼干仓鼠",
+        "rarity": "N",
+        "value": 220,
+        "subject": "a chubby beige hamster hugging a round chocolate chip cookie bigger than its face, crumb on cheek"
+      },
+      {
+        "id": "sw_06",
+        "name": "甜甜圈小海豹",
+        "rarity": "N",
+        "value": 220,
+        "subject": "a tiny round white baby seal floating inside a pink strawberry-glazed donut with colorful sprinkles"
+      },
+      {
+        "id": "sw_07",
+        "name": "泡芙奶油狐",
+        "rarity": "R",
+        "value": 680,
+        "subject": "a cute pastel peach fox wearing a crispy golden cream puff hat overflowing with sweet cream, fluffy tail like a swirl of frosting"
+      },
+      {
+        "id": "sw_08",
+        "name": "蓝莓慕斯猫",
+        "rarity": "R",
+        "value": 680,
+        "subject": "a chibi lavender-blue kitten wearing a blueberry mousse cake dress topped with glossy blueberries and a tiny mint leaf"
+      },
+      {
+        "id": "sw_09",
+        "name": "蜂蜜松饼兔",
+        "rarity": "R",
+        "value": 680,
+        "subject": "a cream bunny sitting on a stack of fluffy golden pancakes drizzled with glossy honey syrup and butter square on head"
+      },
+      {
+        "id": "sw_10",
+        "name": "可可松露鼠",
+        "rarity": "R",
+        "value": 680,
+        "subject": "a chubby cocoa-brown chibi mouse with pink ears holding a heart-shaped chocolate truffle, dusted with cocoa powder"
+      },
+      {
+        "id": "sw_11",
+        "name": "圣代冰淇淋独角兽",
+        "rarity": "SR",
+        "value": 2100,
+        "subject": "a magical baby unicorn with a pastel rainbow swirl soft-serve ice cream horn and hair, sitting in a crystal sundae glass cup with cherry on top"
+      },
+      {
+        "id": "sw_12",
+        "name": "提拉米苏主厨柯基",
+        "rarity": "SR",
+        "value": 2100,
+        "subject": "a chubby pearlescent corgi pastry chef wearing a tiny white chef hat and cocoa-brown apron, holding a tiny tiramisu cake on a golden plate"
+      },
+      {
+        "id": "sw_sp1",
+        "name": "糖霜皇冠熊姬",
+        "rarity": "SP",
+        "value": 9200,
+        "subject": "a regal baby pink bear princess wearing a translucent candy-crystal crown and spun-sugar cape, standing on a double-layer strawberry royal cake pedestal with floating sugar pearls",
+        "chaser": true
+      },
+      {
+        "id": "sw_sp2",
+        "name": "焦糖流心可可龙",
+        "rarity": "SP",
+        "value": 9200,
+        "subject": "a chubby baby chocolate dragon with glossy golden caramel sauce dripping down its back like wings, holding a golden candy gem, sugar stars floating around",
+        "chaser": true
+      },
+      {
+        "id": "sw_se",
+        "name": "蜜糖仙境·糖心女皇",
+        "rarity": "SE",
+        "value": 52000,
+        "subject": "a breathtaking ultimate sweet queen baby dragon spirit, giant ornate pink-gold frosting flower crown, layered whipped-cream royal dress cape, iridescent rainbow syrup crystal wings, golden candy star halo ring behind head, standing on an elaborate pastel royal cake castle pedestal with floating glowing sugar stars"
+      }
+    ]
+  },
+  {
+    "id": "magma",
+    "name": "暗黑机甲",
+    "enName": "Obsidian Mecha",
+    "tagline": "黑金装甲涂装 · 硬核帅萌机甲",
+    "price": 1100,
+    "unlockBoxes": 60,
+    "accent": "#f43f5e",
+    "accent2": "#fbbf24",
+    "panelBg": "linear-gradient(90deg, #4a1420 0%, #260a10 100%)",
+    "seChance": 0.03,
+    "baseWeights": {
+      "N": 45,
+      "R": 38,
+      "SR": 17
+    },
+    "materialPrompt": "glossy hard-surface mecha armor vinyl material with metallic accents, dark red black and gunmetal steel",
+    "refKey": "magma",
+    "toys": [
+      {
+        "id": "mc_01",
+        "name": "赤焰小机甲",
+        "rarity": "N",
+        "value": 480,
+        "subject": "a cute chibi mecha robot with rounded-square crimson red armor plates, glowing cyan visor eyes and tiny golden antenna"
+      },
+      {
+        "id": "mc_02",
+        "name": "螺丝小金刚",
+        "rarity": "N",
+        "value": 480,
+        "subject": "a stocky gunmetal steel robot toy with big hex-bolt shoulders and an orange chest power core, chunky claw hands"
+      },
+      {
+        "id": "mc_03",
+        "name": "热能小武士",
+        "rarity": "N",
+        "value": 500,
+        "subject": "a cute chibi samurai mecha in black and red armor with a tiny glowing red katana and kabuto helmet crest"
+      },
+      {
+        "id": "mc_04",
+        "name": "脉冲独眼仔",
+        "rarity": "N",
+        "value": 485,
+        "subject": "a round black drone robot with one big glowing red cyber eye and two small floating shoulder cannons"
+      },
+      {
+        "id": "mc_05",
+        "name": "磁暴小战车",
+        "rarity": "N",
+        "value": 495,
+        "subject": "a cute chunky transformable mini tank robot in crimson and dark steel with glowing blue energy treads"
+      },
+      {
+        "id": "mc_06",
+        "name": "火山齿轮猫",
+        "rarity": "N",
+        "value": 510,
+        "subject": "a mechanical black cat robot with copper gear ears, glowing orange eyes and a spring tail"
+      },
+      {
+        "id": "mc_07",
+        "name": "暗钢双刀客",
+        "rarity": "R",
+        "value": 1320,
+        "subject": "a sleek dark-steel and crimson ninja mecha with two crossed plasma katanas on its back and a glowing red scarf cape"
+      },
+      {
+        "id": "mc_08",
+        "name": "赤铜重炮熊",
+        "rarity": "R",
+        "value": 1350,
+        "subject": "a bulky copper-and-black bear mecha with heavy shoulder cannons and glowing furnace chest grille"
+      },
+      {
+        "id": "mc_09",
+        "name": "熔核动力猿",
+        "rarity": "R",
+        "value": 1380,
+        "subject": "a powerful red-and-gunmetal gorilla mecha with thick armored fists and glowing orange power lines"
+      },
+      {
+        "id": "mc_10",
+        "name": "暗影疾风狐",
+        "rarity": "R",
+        "value": 1400,
+        "subject": "a sharp angular matte-black mecha fox with neon red tail blades and sleek aerodynamic ears"
+      },
+      {
+        "id": "mc_11",
+        "name": "曜石圣剑骑士",
+        "rarity": "SR",
+        "value": 4900,
+        "subject": "an ornate obsidian-black knight mecha with gold trim, huge knight helmet plume, holding a massive glowing golden greatsword and shield"
+      },
+      {
+        "id": "mc_12",
+        "name": "赤红审判天使",
+        "rarity": "SR",
+        "value": 5200,
+        "subject": "a dramatic crimson-and-silver seraphim mecha with six mechanical blade wings and a glowing golden halo ring"
+      },
+      {
+        "id": "mc_sp1",
+        "name": "赤铜·烈焰拳王",
+        "rarity": "SP",
+        "value": 17000,
+        "subject": "a cool chubby chibi boxer mecha robot in polished copper-red metallic armor with glowing molten core chest and big golden flame gauntlets, flame decals",
+        "chaser": true
+      },
+      {
+        "id": "mc_sp2",
+        "name": "霜蓝·冰刃姬",
+        "rarity": "SP",
+        "value": 17000,
+        "subject": "a sleek chibi ice-blue and silver mecha fighter with frosted crystal shoulder armor, glowing cyan ice blade wings on its back, glossy cool blue visor eyes",
+        "chaser": true
+      },
+      {
+        "id": "mc_se",
+        "name": "灭世·黑金龙皇",
+        "rarity": "SE",
+        "value": 46000,
+        "chaser": true,
+        "subject": "an obsidian dragon emperor art toy with sharp curved golden horns, spread angular dragon wings, glowing amber eyes and molten gold crack lines on black metallic chrome armor, tiny golden crown tilted on head, standing on a black crystal magma display base, luxury secret chaser finish"
+      }
+    ],
+    "specLabel": "重工电镀涂装",
+    "specDesc": "金属漆与硬面装甲精工涂装"
+  },
+  {
+    "id": "astral",
+    "name": "星界神话",
+    "enName": "Astral Mythos",
+    "tagline": "皇家紫金水晶 · 典藏星辉神祇",
+    "price": 2800,
+    "unlockBoxes": 150,
+    "accent": "#c084fc",
+    "accent2": "#fde047",
+    "panelBg": "linear-gradient(90deg, #2f1d52 0%, #1a0f2e 100%)",
+    "seChance": 0.045,
+    "baseWeights": {
+      "N": 30,
+      "R": 45,
+      "SR": 25
+    },
+    "materialPrompt": "luxury pearlescent royal white and royal violet vinyl with shiny gold metallic trim and amethyst crystal accents",
+    "refKey": "astral",
+    "toys": [
+      {
+        "id": "as_01",
+        "name": "星星魔导猫",
+        "rarity": "N",
+        "value": 1650,
+        "subject": "a chubby cream-and-violet wizard cat wearing a midnight-blue witch hat with a golden star charm, holding a tiny star wand"
+      },
+      {
+        "id": "as_02",
+        "name": "月亮小骑士",
+        "rarity": "N",
+        "value": 1650,
+        "subject": "a cute chibi knight in pearl-white and gold armor holding a golden crescent moon shield"
+      },
+      {
+        "id": "as_03",
+        "name": "圣光小独角兽",
+        "rarity": "N",
+        "value": 1700,
+        "subject": "a plump pearl-white baby unicorn with a golden horn and tiny golden wings, pastel lavender mane"
+      },
+      {
+        "id": "as_04",
+        "name": "星环小狮子",
+        "rarity": "N",
+        "value": 1720,
+        "subject": "a round fluffy lion cub whose mane is a golden Saturn-like star ring with tiny orbiting planets"
+      },
+      {
+        "id": "as_05",
+        "name": "彗星小天狗",
+        "rarity": "N",
+        "value": 1680,
+        "subject": "a cute white-and-indigo puppy with comet-shaped fluffy tail and golden halo headband"
+      },
+      {
+        "id": "as_06",
+        "name": "水晶猫头鹰",
+        "rarity": "N",
+        "value": 1750,
+        "subject": "a wise round owl figure with translucent amethyst crystal feathers and golden spectacles"
+      },
+      {
+        "id": "as_07",
+        "name": "星象权杖祭司",
+        "rarity": "R",
+        "value": 4900,
+        "subject": "a royal purple-robed oracle cat figure holding a gold astrolabe staff with a floating crystal ball"
+      },
+      {
+        "id": "as_08",
+        "name": "金甲小狮鹫",
+        "rarity": "R",
+        "value": 4950,
+        "subject": "a proud baby griffin with shiny gold-plated wing armor, cream feathers and jeweled harness"
+      },
+      {
+        "id": "as_09",
+        "name": "银河天马",
+        "rarity": "R",
+        "value": 5050,
+        "subject": "a rearing pegasus with a flowing galaxy nebula mane in purple and blue and golden horseshoes"
+      },
+      {
+        "id": "as_10",
+        "name": "紫晶圣堂犬",
+        "rarity": "R",
+        "value": 5100,
+        "subject": "a regal royal-blue and gold armored wolf with amethyst crystal shoulder pads"
+      },
+      {
+        "id": "as_11",
+        "name": "星辉圣堂天使",
+        "rarity": "SR",
+        "value": 18500,
+        "subject": "an exquisite chibi seraph angel figure in ivory and gold robes with six pearlescent wings, golden halo and star scepter"
+      },
+      {
+        "id": "as_12",
+        "name": "黄金圣星神将",
+        "rarity": "SR",
+        "value": 19500,
+        "subject": "a heroic gold-armored celestial general figure with royal purple cape, golden spear and ornate crown helmet, shiny metallic gold vinyl finish"
+      },
+      {
+        "id": "as_sp1",
+        "name": "月蚀·紫晶猫使",
+        "rarity": "SP",
+        "value": 66000,
+        "subject": "a mystical amethyst-purple cat mage with a golden crescent moon hood, holding a tiny glowing star crystal orb, purple crystal tail tip and gold star collar",
+        "chaser": true
+      },
+      {
+        "id": "as_sp2",
+        "name": "彗尾·流星独角兽",
+        "rarity": "SP",
+        "value": 66000,
+        "subject": "an adorable baby unicorn with iridescent pastel mane and golden comet horn, starry stardust wings, standing on a floating crystal cloud with shooting stars",
+        "chaser": true
+      },
+      {
+        "id": "as_se",
+        "name": "星神·万象星空龙",
+        "rarity": "SE",
+        "value": 165000,
+        "chaser": true,
+        "subject": "a breathtaking luxury cosmic dragon art toy with deep amethyst-purple pearlescent scales, glowing golden constellation lines, golden orbital star rings floating around its body, sparkling stardust wings, standing on a crystal sphere galaxy pedestal base, luxury secret chaser edition"
+      }
+    ],
+    "specLabel": "高定珠光工艺",
+    "specDesc": "皇家珠光漆与水晶质感点缀"
+  },
+  {
+    "id": "cyber",
+    "name": "赛博霓虹",
+    "enName": "Neon Cyber District",
+    "tagline": "霓虹夜光涂装 · 街头电玩酷仔联盟",
+    "price": 8500,
+    "accent": "#22d3ee",
+    "accent2": "#e879f9",
+    "baseWeights": {
+      "N": 48,
+      "R": 36,
+      "SR": 16
+    },
+    "materialPrompt": "glossy cyberpunk vinyl with iridescent neon UV paint accents, electric violet, neon cyan and hot magenta palette with glowing trim",
+    "specLabel": "夜光联名大娃",
+    "specDesc": "艺术家夜光联名工艺与限量涂装",
+    "toys": [
+      {
+        "id": "cy_01",
+        "name": "霓虹耳机猫",
+        "rarity": "N",
+        "value": 3800,
+        "subject": "a chubby cool dark-purple kitten wearing oversized glowing neon cyan cat-ear headphones and tiny street hoodie"
+      },
+      {
+        "id": "cy_02",
+        "name": "像素手柄兔",
+        "rarity": "N",
+        "value": 3800,
+        "subject": "a round pastel grey bunny holding a tiny retro game controller with glowing neon buttons, pixel star charm on ear"
+      },
+      {
+        "id": "cy_03",
+        "name": "滑板小恐龙",
+        "rarity": "N",
+        "value": 3800,
+        "subject": "a cool mint-green baby dinosaur riding a neon purple skateboard with glowing wheels, wearing a backwards street cap"
+      },
+      {
+        "id": "cy_04",
+        "name": "街机小浣熊",
+        "rarity": "N",
+        "value": 3800,
+        "subject": "a chubby chibi raccoon hugging a tiny glowing arcade joystick console with neon buttons, mischievous shiny eyes"
+      },
+      {
+        "id": "cy_05",
+        "name": "电波仓鼠",
+        "rarity": "N",
+        "value": 3800,
+        "subject": "a chubby violet-grey hamster wearing futuristic glowing magenta cyber visor glasses, tiny antenna on head"
+      },
+      {
+        "id": "cy_06",
+        "name": "磁吸键盘熊",
+        "rarity": "N",
+        "value": 3800,
+        "subject": "a round dark-charcoal baby bear hugging a miniature glowing mechanical keyboard with rainbow backlit keys"
+      },
+      {
+        "id": "cy_07",
+        "name": "故障艺术狐",
+        "rarity": "R",
+        "value": 9800,
+        "subject": "a sleek baby fox with translucent holographic glitch pixel gradient tail and ears, neon violet and cyan color shift"
+      },
+      {
+        "id": "cy_08",
+        "name": "电音DJ柴犬",
+        "rarity": "R",
+        "value": 9800,
+        "subject": "a cool chubby shiba inu DJ wearing a neon pink bomber jacket and glowing purple DJ headphones, paws on a tiny turntable"
+      },
+      {
+        "id": "cy_09",
+        "name": "全息投影鹿",
+        "rarity": "R",
+        "value": 9800,
+        "subject": "an ethereal chibi deer made of semi-translucent cyan holographic vinyl with glowing circuit lines and a floating tech halo ring"
+      },
+      {
+        "id": "cy_10",
+        "name": "电弧小酷蜥",
+        "rarity": "R",
+        "value": 9800,
+        "subject": "a cool chibi neon-green gecko wearing cyber goggles with a glowing electric blue energy tail blade"
+      },
+      {
+        "id": "cy_11",
+        "name": "超频机甲喵",
+        "rarity": "SR",
+        "value": 29000,
+        "subject": "a sleek chibi cyber mecha cat with glossy white and magenta armor plates, neon cyan visor eyes, glowing energy wing thrusters on back"
+      },
+      {
+        "id": "cy_12",
+        "name": "数据幽灵鲨",
+        "rarity": "SR",
+        "value": 29000,
+        "subject": "a cute chubby semi-translucent deep-violet ghost shark with glowing neon blue data stream patterns inside its belly and holographic fins"
+      },
+      {
+        "id": "cy_sp1",
+        "name": "像素·彩蛋小恐龙",
+        "rarity": "SP",
+        "value": 115000,
+        "subject": "a unique chibi pixel-art inspired baby dragon made of smooth glossy 3D cubes and voxels with neon green and violet glowing edges, floating pixel cubes around it",
+        "chaser": true
+      },
+      {
+        "id": "cy_sp2",
+        "name": "赛博·镭射独眼仔",
+        "rarity": "SP",
+        "value": 115000,
+        "subject": "a cute round futuristic one-eyed robot with a huge iridescent magenta-gold holographic visor eye, floating halo antenna ring and twin laser wing fins",
+        "chaser": true
+      },
+      {
+        "id": "cy_se",
+        "name": "超限·霓虹终焉龙皇",
+        "rarity": "SE",
+        "value": 480000,
+        "subject": "a supreme chibi cyberpunk dragon emperor, obsidian black chrome and iridescent violet mecha scales, huge spread glowing neon cyan and hot-pink energy wings, golden crown with cyber visor eyes, floating holographic star ring and neon lightning arcs, standing on a glowing cyber hexagon energy pedestal"
+      }
+    ]
+  }
+]
