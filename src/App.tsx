@@ -685,7 +685,7 @@ export function App() {
               <div className="sticker-panel shrink-0 p-2.5">
                 <div className="mb-1.5 flex items-center justify-between text-[11px] font-black">
                   <span>🎲 桌面三货源同摆</span>
-                  <span className="text-[10px] font-bold text-[#8c7259]">点盒直接拆</span>
+                  <span className="text-[10px] font-bold text-[#8c7259]">点盒选中·点拆才开</span>
                 </div>
                 <div className="flex flex-col gap-1">
                   {SLOT_CHANNELS.map((ch, idx) => {
@@ -1065,7 +1065,7 @@ export function App() {
                   </span>
                 </button>
                 <div className="mt-1 rounded-md border border-[#3b2a1e]/40 bg-[#fffcf3]/95 px-2 py-0.5 text-[10px] font-bold text-[#5b4332]">
-                  {chainUnlocked ? '✓ 按住空格连拆此格' : `空格拆当前格 · Lv.${BALANCE.unlockLevels.chain}解锁长按连拆`}
+                  {chainUnlocked ? '✓ 按住空格连拆此格' : `空格开选中盒 · Lv.${BALANCE.unlockLevels.chain}解锁长按连拆`}
                 </div>
               </div>
 

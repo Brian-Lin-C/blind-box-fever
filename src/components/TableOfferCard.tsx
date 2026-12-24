@@ -49,10 +49,10 @@ export const TableOfferCard: React.FC<{
     }
   };
 
-  const handleCardClick = () => {
+  // 点击盒子只选中高亮，不直接开拆；点「拆！」按钮、底部大红按钮或空格才开拆
+  const handleCardSelect = () => {
     onSelect();
-    triggerBurstAnim();
-    onOpen();
+    sfx.click();
   };
 
   const chStyle = SOURCE_STYLE[offer.channel] ?? SOURCE_STYLE.official;
@@ -79,7 +79,7 @@ export const TableOfferCard: React.FC<{
         >
           {CHANNEL_INFO[offer.channel].name}
         </span>
-        {selected && <span className="rounded bg-[#e8503a] px-1.5 py-0.5 text-[9px] font-black text-white">空格目标</span>}
+        {selected && <span className="rounded bg-[#e8503a] px-1.5 py-0.5 text-[9px] font-black text-white">✓ 已选中</span>}
       </div>
 
       <div
@@ -90,10 +90,10 @@ export const TableOfferCard: React.FC<{
       >
         🏷️ {PROMO_MAP[gameState.promos?.[offer.channel]]?.tag ?? '常规批次'}
       </div>
-      {/* 盲盒图形（点击直接拆） */}
+      {/* 盲盒图形（点击选中，不直接拆） */}
       <button
-        onClick={handleCardClick}
-        title="点击摇开这只盲盒！"
+        onClick={handleCardSelect}
+        title="点击选中这只盲盒（选中后点下方「拆！」、底部大红按钮或按空格开拆）"
         className="relative mt-0.5 flex h-28 w-full cursor-pointer items-center justify-center overflow-visible"
       >
         {omen && <div className="pointer-events-none absolute -inset-2 rounded-full bg-[radial-gradient(circle,rgba(251,191,36,0.95),transparent_68%)] blur-lg animate-pulse" />}
