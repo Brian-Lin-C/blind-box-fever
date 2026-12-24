@@ -105,7 +105,7 @@ export const ToyCard: React.FC<ToyCardProps> = ({
       )}
 
       <div
-        className={`flex flex-col overflow-hidden rounded-xl border-2 shadow-[3px_3px_0_#3b2a1e] ${toy?.rarity === 'SE' && !imageOverride ? 'ring-2 ring-amber-300/70' : ''} ${isMaxStar ? 'ring-2 ring-amber-400' : ''}`}
+        className={`toy-card-frame flex flex-col overflow-hidden rounded-xl border-2 shadow-[3px_3px_0_#3b2a1e] ${toy?.rarity === 'SE' && !imageOverride ? 'ring-2 ring-amber-300/70' : ''} ${isMaxStar ? 'ring-2 ring-amber-400' : ''}`}
         style={{ borderColor: frameColor, backgroundColor: '#fffcf6' }}
       >
         {/* 第 1 行（卡片最顶部）：一排升星等级星（1~5星，碎片升星提升） */}

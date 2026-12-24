@@ -93,6 +93,9 @@ import { TableOfferCard } from './components/TableOfferCard';
 import { TableMachine } from './components/TableMachine';
 import { SpecialRevealModal, type SpecialRevealData } from './components/SpecialRevealModal';
 import { SrSparkleLayer, type SrSparkItem } from './components/SrSparkleLayer';
+import { ShowcaseFrame } from './components/ShowcaseFrame';
+import { DecorModal } from './components/DecorModal';
+import { decoArtUrl, DECOR_MAP, machineCoatingFilter } from './game/decor';
 import { OnboardIntro, OnboardQuestCard, loadOnboard, saveOnboard, currentQuest, type OnboardData, type QuestDef } from './components/Onboarding';
 
 type OpenMode = 'single' | 'five' | 'case12';
@@ -209,6 +212,7 @@ export function App() {
   const [binderOpen, setBinderOpen] = useState(false);
   const [showcaseOpen, setShowcaseOpen] = useState(false);
   const [prestigeOpen, setPrestigeOpen] = useState(false);
+  const [decorOpen, setDecorOpen] = useState(false);
   const [inspectToyId, setInspectToyId] = useState<string | null>(null);
   const [ceremony, setCeremony] = useState<{
     sid: SeriesId;
@@ -407,7 +411,7 @@ export function App() {
   const openRef = useRef(handleManualOpen);
   openRef.current = handleManualOpen;
   const modalOpenRef = useRef(false);
-  modalOpenRef.current = binderOpen || showcaseOpen || prestigeOpen || !!ceremony || !!inspectToyId || !!offlineReport || introOpen || !!specialReveal;
+  modalOpenRef.current = binderOpen || showcaseOpen || prestigeOpen || !!ceremony || !!inspectToyId || !!offlineReport || introOpen || !!specialReveal || decorOpen;
 
   // 键盘：未解锁前按住空格 e.repeat 绝不连拆；解锁后按住可连拆
   useEffect(() => {
@@ -559,6 +563,14 @@ export function App() {
   const wallIds = s.shelfIds.slice(0, wallCapacity(s));
   const omenTalentOn = talentLv(s, 'goldOmen') > 0;
 
+  // 卡框皮肤应用到 body，保证 Portal 弹窗中的卡片也统一换框
+  useEffect(() => {
+    const skin = gameState.decorEquipped?.cardSkin;
+    document.body.classList.toggle('card-skin-gold', skin === 'cs_gold');
+    document.body.classList.toggle('card-skin-neon', skin === 'cs_neon');
+    return () => { document.body.classList.remove('card-skin-gold', 'card-skin-neon'); };
+  }, [gameState.decorEquipped?.cardSkin]);
+
   const handleSelectSeries = (sid: SeriesId) => {
     if (!isSeriesUnlocked(s, sid)) {
       notify(`${SERIES_MAP[sid].name} 需店长达到 Lv.${seriesUnlockLv(sid)} 解锁（当前 Lv.${s.shopLevel}）`);
@@ -676,12 +688,15 @@ export function App() {
           </div>
 
           {/* Tab 切换 */}
-          <div className="grid shrink-0 grid-cols-2 gap-2.5 px-0.5">
+          <div className="grid shrink-0 grid-cols-3 gap-2 px-0.5">
             <button onClick={() => setLeftTab('box')} className={`rounded-xl py-2 text-xs font-black transition ${leftTab === 'box' ? 'sticker-btn-coral' : 'sticker-btn'}`}>
-              <span className="flex items-center justify-center gap-1"><Package className="h-3.5 w-3.5" /> 选盲盒</span>
+              选盲盒
             </button>
             <button onClick={() => setLeftTab('upg')} className={`rounded-xl py-2 text-xs font-black transition ${leftTab === 'upg' ? 'sticker-btn-coral' : 'sticker-btn'} ${questActiveOn('upgTab') && leftTab !== 'upg' ? 'ring-4 ring-[#ffd84d] animate-pulse' : ''}`}>
-              <span className="flex items-center justify-center gap-1"><Wrench className="h-3.5 w-3.5" /> 强化设备</span>
+              强化
+            </button>
+            <button onClick={() => { setDecorOpen(true); sfx.click(); }} title="装修工坊：橱窗/底座/海报/摆件/涂装/卡框" className={`rounded-xl py-2 text-xs font-black transition ${decorOpen ? 'sticker-btn-coral' : 'sticker-btn'}`}>
+              装修
             </button>
           </div>
 
@@ -866,53 +881,80 @@ export function App() {
             </div>
           </div>
 
-          {/* 墙上两行自然原木陈列：上排站在细木隔板上、下排站在背景原木板架上（无突兀光斑和字牌） */}
-          <div className="pointer-events-none absolute inset-x-0 bottom-[67.2%] z-10 flex flex-col items-center" style={{ top: '7%' }}>
-            <div className="mt-auto flex w-full flex-col items-center">
-              <div className="flex w-[74%] items-end justify-center">
-                {wallIds.slice(0, Math.ceil(wallIds.length / 2)).map((tid, i) => (
-                  <button
-                    key={i}
-                    onClick={() => { setInspectToyId(tid); sfx.click(); }}
-                    title={`${TOY_MAP[tid]?.name ?? ''} · 点击放大欣赏`}
-                    className="pointer-events-auto flex h-12 sm:h-13 flex-1 cursor-zoom-in items-end justify-center transition-transform hover:-translate-y-1"
-                  >
-                    <img
-                      src={toyImgUrl(tid)}
-                      alt={TOY_MAP[tid]?.name}
-                      draggable={false}
-                      className="h-12 w-auto max-w-full object-contain drop-shadow-[0_4px_3px_rgba(59,42,30,0.3)]"
-                      style={{ filter: TOY_MAP[tid]?.rarity === 'SE' ? 'drop-shadow(0 0 9px rgba(253,224,71,0.9))' : TOY_MAP[tid]?.rarity === 'SP' ? 'drop-shadow(0 0 8px rgba(244,114,182,0.85))' : undefined }}
-                    />
-                  </button>
-                ))}
-              </div>
-              {/* 上层细原木隔板（颜色贴近场景木色） */}
-              <div className="h-2 w-[76%] rounded-b-sm bg-gradient-to-b from-[#cfa06b] to-[#9d6f3e] shadow-[0_3px_4px_rgba(59,42,30,0.25)]" />
-              <div className="mt-1.5 flex w-[86%] items-end justify-center">
-                {wallIds.slice(Math.ceil(wallIds.length / 2)).map((tid, i) => (
-                  <button
-                    key={i}
-                    onClick={() => { setInspectToyId(tid); sfx.click(); }}
-                    title={`${TOY_MAP[tid]?.name ?? ''} · 点击放大欣赏`}
-                    className="pointer-events-auto flex h-14 flex-1 cursor-zoom-in items-end justify-center transition-transform hover:-translate-y-1"
-                  >
-                    <img
-                      src={toyImgUrl(tid)}
-                      alt={TOY_MAP[tid]?.name}
-                      draggable={false}
-                      className="h-14 w-auto max-w-full object-contain drop-shadow-[0_5px_4px_rgba(59,42,30,0.32)]"
-                      style={{ filter: TOY_MAP[tid]?.rarity === 'SE' ? 'drop-shadow(0 0 10px rgba(253,224,71,0.95))' : TOY_MAP[tid]?.rarity === 'SP' ? 'drop-shadow(0 0 9px rgba(244,114,182,0.85))' : undefined }}
-                    />
-                  </button>
-                ))}
-              </div>
+          {/* 墙上两层展柜（随装修皮肤切换 6 种橱窗与 6 种统一底座） */}
+          <ShowcaseFrame gameState={s} onInspect={(tid) => { setInspectToyId(tid); sfx.click(); }} />
+
+          {/* 左右侧墙海报（安全走廊位置：x 宽 < 66px，中央展柜占 68% 居中两边完全错开） */}
+          {s.decorEquipped?.wallArtL && DECOR_MAP[s.decorEquipped.wallArtL]?.artKey && (
+            <button
+              data-deco="wallArtL"
+              onClick={() => setDecorOpen(true)}
+              title={`${DECOR_MAP[s.decorEquipped.wallArtL].name}（点击打开装修更换）`}
+              className="pointer-events-auto absolute z-10 w-14 rounded-sm border-[3px] border-[#8c6239] bg-white p-0.5 shadow-md transition-transform hover:scale-105 sm:w-16"
+              style={{ left: '1.5%', top: '14%' }}
+            >
+              <img src={decoArtUrl(DECOR_MAP[s.decorEquipped.wallArtL].artKey!)} alt="海报" className="w-full object-cover" draggable={false} />
+            </button>
+          )}
+          {s.decorEquipped?.wallArtR && DECOR_MAP[s.decorEquipped.wallArtR]?.artKey && (
+            <button
+              data-deco="wallArtR"
+              onClick={() => setDecorOpen(true)}
+              title={`${DECOR_MAP[s.decorEquipped.wallArtR].name}（点击打开装修更换）`}
+              className="pointer-events-auto absolute z-10 w-14 rounded-sm border-[3px] border-[#8c6239] bg-white p-0.5 shadow-md transition-transform hover:scale-105 sm:w-16"
+              style={{ right: '1.5%', top: '14%' }}
+            >
+              <img src={decoArtUrl(DECOR_MAP[s.decorEquipped.wallArtR].artKey!)} alt="海报" className="w-full object-cover" draggable={false} />
+            </button>
+          )}
+
+          {/* 左右海报下方的小搁板与摆件 */}
+          {s.decorEquipped?.propL && DECOR_MAP[s.decorEquipped.propL]?.artKey && (
+            <div data-deco="propL" className="pointer-events-none absolute z-10 flex flex-col items-center" style={{ left: '1.8%', top: '34%' }}>
+              <img src={decoArtUrl(DECOR_MAP[s.decorEquipped.propL].artKey!)} alt="摆件" className="h-11 w-11 object-contain drop-shadow-sm" draggable={false} />
+              <div className="h-1.5 w-14 rounded-sm bg-[#b98a56] shadow" />
             </div>
-          </div>
+          )}
+          {s.decorEquipped?.propR && DECOR_MAP[s.decorEquipped.propR]?.artKey && (
+            <div data-deco="propR" className="pointer-events-none absolute z-10 flex flex-col items-center" style={{ right: '1.8%', top: '34%' }}>
+              <img src={decoArtUrl(DECOR_MAP[s.decorEquipped.propR].artKey!)} alt="摆件" className="h-11 w-11 object-contain drop-shadow-sm" draggable={false} />
+              <div className="h-1.5 w-14 rounded-sm bg-[#b98a56] shadow" />
+            </div>
+          )}
+
+          {/* 顶部灯饰：彩灯串与霓虹灯牌均挂在左右侧墙走廊（海报正上方、胶囊下方，互不遮挡） */}
+          {s.decorEquipped?.ceiling === 'ceil_lights' && (
+            <>
+              {['left', 'right'].map((side) => (
+                <svg data-deco={`ceil_lights_${side}`} key={side} viewBox="0 0 120 26" className="pointer-events-none absolute z-10 h-5 w-[72px]" style={{ [side]: '1.2%', top: '10.4%' } as React.CSSProperties}>
+                  <path d="M2 4 Q60 26 118 4" stroke="#5c4632" strokeWidth="2.4" fill="none" />
+                  {[14, 36, 60, 84, 106].map((x, i) => {
+                    const cols = ['#f43f5e', '#fbbf24', '#34d399', '#38bdf8', '#c084fc'];
+                    const y = 8 + Math.sin((x / 120) * Math.PI) * 11;
+                    const c = cols[i % cols.length];
+                    return <circle key={x} cx={x} cy={y} r="4.8" fill={c} stroke="#fff" strokeWidth="0.8" className="animate-pulse" style={{ filter: `drop-shadow(0 0 5px ${c})`, animationDelay: `${i * 0.3}s` }} />;
+                  })}
+                </svg>
+              ))}
+            </>
+          )}
+          {s.decorEquipped?.ceiling === 'ceil_neon' && (
+            <>
+              <div data-deco="ceil_neon_l" className="pointer-events-none absolute z-10 flex h-5 w-[72px] items-center justify-center rounded-md border border-fuchsia-400 bg-[#1a1033]/90 text-[9px] font-black tracking-widest text-cyan-200" style={{ left: '1.2%', top: '10.4%', boxShadow: '0 0 10px rgba(232,121,249,0.7), inset 0 0 6px rgba(34,211,238,0.4)' }}>
+                潮玩馆
+              </div>
+              <div data-deco="ceil_neon_r" className="pointer-events-none absolute z-10 flex h-5 w-[72px] items-center justify-center rounded-md border border-cyan-300 bg-[#1a1033]/90 text-[9px] font-black tracking-widest text-fuchsia-200" style={{ right: '1.2%', top: '10.4%', boxShadow: '0 0 10px rgba(34,211,238,0.7), inset 0 0 6px rgba(232,121,249,0.4)' }}>
+                OPEN
+              </div>
+            </>
+          )}
 
           {/* 桌面交互区：左侧实体自动机 + 中央三盒混摆 + 右侧2号机/猎奇展示角 */}
           <div className="absolute inset-x-0 bottom-0 top-[33.5%] z-10 flex flex-col items-center justify-between px-2.5 pb-2.5 pt-1">
-            <div className="grid min-h-0 w-full flex-1 grid-cols-[176px_minmax(0,1fr)_160px] items-end gap-1.5 pb-1 px-1 sm:gap-2.5">
+            <div className="relative grid min-h-0 w-full flex-1 grid-cols-[176px_minmax(0,1fr)_160px] items-end gap-1.5 pb-1 px-1 sm:gap-2.5">
+              {s.decorEquipped?.tablecloth && s.decorEquipped.tablecloth !== 'tc_none' && (
+                <div className={`pointer-events-none absolute bottom-1 left-1/2 z-0 h-10 w-[56%] -translate-x-1/2 rounded-[50%] border-2 border-amber-300/80 shadow-inner ${s.decorEquipped.tablecloth === 'tc_green' ? 'bg-emerald-800/85' : 'bg-rose-900/85'}`} />
+              )}
               {/* 左桌机器区：自动开盒机整体靠左摆放，双机天赋解锁后并排 */}
               <div className="flex items-end justify-start gap-1">
                 <TableMachine
@@ -927,6 +969,7 @@ export function App() {
                   kick={machineUi.k1}
                   lastItemImg={machineUi.img1}
                   onGoUpgrade={() => setLeftTab('upg')}
+                  coatingFilter={machineCoatingFilter(s)}
                   compact={talentLv(s, 'secondMachine') > 0}
                 />
                 {talentLv(s, 'secondMachine') > 0 && (
@@ -942,6 +985,7 @@ export function App() {
                     kick={machineUi.k2}
                     lastItemImg={machineUi.img2}
                     onGoUpgrade={() => setLeftTab('upg')}
+                    coatingFilter={machineCoatingFilter(s)}
                     compact
                   />
                 )}
@@ -1277,6 +1321,15 @@ export function App() {
             setCeremony(null);
             refreshAllOffers(gsRef.current, activeSeries);
           }}
+        />
+      )}
+
+      {decorOpen && (
+        <DecorModal
+          gameState={gameState}
+          onChange={(ns) => commitState(ns)}
+          onClose={() => setDecorOpen(false)}
+          onNotify={notify}
         />
       )}
 

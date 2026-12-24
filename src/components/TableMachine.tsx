@@ -18,7 +18,8 @@ export const TableMachine: React.FC<{
   lastItemImg?: string;
   onGoUpgrade: () => void;
   compact?: boolean;
-}> = ({ bayIndex, unlocked, enabled, onToggle, sid, unlockedSids, onSelectSeries, speedLabel, kick, lastItemImg, onGoUpgrade, compact = false }) => {
+  coatingFilter?: string;
+}> = ({ bayIndex, unlocked, enabled, onToggle, sid, unlockedSids, onSelectSeries, speedLabel, kick, lastItemImg, onGoUpgrade, compact = false, coatingFilter }) => {
   const boxRef = useRef<HTMLDivElement>(null);
 
   // 每次自动机出货：星粒子从机器口喷出
@@ -57,7 +58,14 @@ export const TableMachine: React.FC<{
               src={machineImgUrl()}
               alt="自动开盒机"
               draggable={false}
-              className={`${compact ? 'h-28' : 'h-40'} w-full object-contain drop-shadow-[0_10px_10px_rgba(40,25,10,0.3)] ${bayIndex === 2 ? 'hue-rotate-[18deg]' : ''} ${enabled ? '' : 'grayscale opacity-75'}`}
+              style={{
+                filter: coatingFilter
+                  ? enabled
+                    ? coatingFilter
+                    : `${coatingFilter} brightness(0.88)`
+                  : undefined,
+              }}
+              className={`${compact ? 'h-28' : 'h-40'} w-full object-contain drop-shadow-[0_10px_10px_rgba(40,25,10,0.3)] ${coatingFilter ? '' : bayIndex === 2 ? 'hue-rotate-[18deg]' : ''} ${enabled || coatingFilter ? (enabled ? '' : 'opacity-85') : 'grayscale opacity-75'}`}
             />
             {enabled && kick > 0 && (
               <div key={`flash-${kick}`} className="machine-flash-anim pointer-events-none absolute inset-0 rounded-full bg-amber-200/50 blur-md" />

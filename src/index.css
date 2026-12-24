@@ -219,3 +219,13 @@ body {
   animation-timing-function: linear;
   animation-iteration-count: infinite;
 }
+
+/* 公仔卡框装修皮肤（通过 body class 让 Portal 弹窗里的卡片也生效） */
+body.card-skin-gold .toy-card-frame {
+  border-color: #d97706 !important;
+  box-shadow: 0 0 0 2px #fde68a, 3px 3px 0 #78350f, 0 0 14px rgba(251, 191, 36, 0.35) !important;
+}
+body.card-skin-neon .toy-card-frame {
+  border-color: #22d3ee !important;
+  box-shadow: 0 0 0 1px #e879f9, 3px 3px 0 #1e1b4b, 0 0 14px rgba(34, 211, 238, 0.45) !important;
+}

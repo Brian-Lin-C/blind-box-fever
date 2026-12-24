@@ -19,6 +19,7 @@ import {
   seriesUnlockLv,
   upgradeCost,
 } from './data';
+import { DEFAULT_DECOR_OWNED, DEFAULT_DECOR_EQUIPPED, DECOR_MAP, fameShelfBonusPct } from './decor';
 import type {
   Channel,
   DrawResult,
@@ -81,6 +82,8 @@ export function createInitialState(fromTalents?: Record<string, number>, prev?: 
     autoFillEmpty: false,
     seTickets: {},
     seTicketClaimed: [],
+    decorOwned: [...DEFAULT_DECOR_OWNED],
+    decorEquipped: { ...DEFAULT_DECOR_EQUIPPED },
     wishTargetId: null,
     hotSeries: 'forest',
     upgrades,
@@ -113,6 +116,8 @@ export function cloneState(s: GameState): GameState {
     claimedMilestones: [...(s.claimedMilestones ?? [])],
     seTickets: { ...(s.seTickets ?? {}) },
     seTicketClaimed: [...(s.seTicketClaimed ?? [])],
+    decorOwned: [...(s.decorOwned ?? DEFAULT_DECOR_OWNED)],
+    decorEquipped: { ...DEFAULT_DECOR_EQUIPPED, ...(s.decorEquipped ?? {}) },
     stats: { ...s.stats },
   };
 }
@@ -709,6 +714,8 @@ export function doPrestige(prev: GameState): GameState {
   ns.seTicketClaimed = [...(prev.seTicketClaimed ?? [])];
   ns.starLv = { ...(prev.starLv ?? {}) }; // 满星升星永久保留，重开也不没收心血
   ns.bestQuality = { ...(prev.bestQuality ?? {}) }; // 历史最佳品级也永久保留
+  ns.decorOwned = [...(prev.decorOwned ?? DEFAULT_DECOR_OWNED)];
+  ns.decorEquipped = { ...DEFAULT_DECOR_EQUIPPED, ...(prev.decorEquipped ?? {}) };
   ns.shards = prev.shards; // 碎片也永久保留
   // 挑战周目重开不重复赠送星章（防止保留升星/碎片后反复重开刷星章）；星章通过正常升级、套装与尾货获得
   ns.prestige = prev.prestige;
@@ -790,7 +797,8 @@ export function shelfGps(s: GameState): number {
   const setBonus = 1 + completedSeriesCount(s) * 0.15; // 集齐一套全店挂机 +15%
   const vipMult = 1 + talentLv(s, 'vipIncome') * 0.25;
   const bootSum = s.bootShowcaseIds.length * 5;
-  const base = (sum + caseSum) * setBonus * vipMult + bootSum;
+  const fameMult = 1 + fameShelfBonusPct(s) / 100; // 装修人气只加展柜挂机收金
+  const base = (sum + caseSum) * setBonus * vipMult * fameMult + bootSum;
   return Math.max(1.5, base);
 }
 
@@ -860,6 +868,49 @@ export function buySupplyPack(prev: GameState, sid: SeriesId): GameState | null 
   s.freeBoxes[sid] = (s.freeBoxes[sid] ?? 0) + 3;
   const shardBonus = Math.round(30 * (SERIES_SHARD_MULT_BY_ID[sid] ?? 1));
   s.shards += shardBonus;
+  return s;
+}
+
+export function buyDecor(prev: GameState, itemId: string, equipSlotKey?: string): GameState {
+  const item = DECOR_MAP[itemId];
+  if (!item) return prev;
+  if ((prev.decorOwned ?? []).includes(itemId)) return equipDecor(prev, itemId, equipSlotKey);
+  if (prev.gold < item.cost) return prev;
+  const s = cloneState(prev);
+  s.gold -= item.cost;
+  s.decorOwned = [...(s.decorOwned ?? []), itemId];
+  return equipDecor(s, itemId, equipSlotKey);
+}
+
+export function equipDecor(prev: GameState, itemId: string, subTarget?: string): GameState {
+  const item = DECOR_MAP[itemId];
+  if (!item) return prev;
+  if (!(prev.decorOwned ?? []).includes(itemId)) return prev;
+  const s = cloneState(prev);
+  let key: string = item.slot;
+  if (item.slot === 'wallArt') key = subTarget === 'wallArtR' ? 'wallArtR' : subTarget === 'wallArtL' ? 'wallArtL' : (!s.decorEquipped.wallArtL ? 'wallArtL' : 'wallArtR');
+  else if (item.slot === 'prop') key = subTarget === 'propR' ? 'propR' : subTarget === 'propL' ? 'propL' : (!s.decorEquipped.propL ? 'propL' : 'propR');
+  // 若这件物品已经挂在另一个同类槽，先摘下旧槽避免一件两挂
+  if (item.slot === 'wallArt') {
+    if (s.decorEquipped.wallArtL === itemId && key !== 'wallArtL') s.decorEquipped.wallArtL = '';
+    if (s.decorEquipped.wallArtR === itemId && key !== 'wallArtR') s.decorEquipped.wallArtR = '';
+  }
+  if (item.slot === 'prop') {
+    if (s.decorEquipped.propL === itemId && key !== 'propL') s.decorEquipped.propL = '';
+    if (s.decorEquipped.propR === itemId && key !== 'propR') s.decorEquipped.propR = '';
+  }
+  s.decorEquipped[key] = itemId;
+  return s;
+}
+
+export function unequipDecor(prev: GameState, slotKey: string): GameState {
+  const s = cloneState(prev);
+  const defaults = DEFAULT_DECOR_EQUIPPED[slotKey] ?? '';
+  if (slotKey === 'showcase' || slotKey === 'pedestal' || slotKey === 'coating' || slotKey === 'tablecloth' || slotKey === 'cardSkin') {
+    s.decorEquipped[slotKey] = defaults;
+  } else {
+    s.decorEquipped[slotKey] = '';
+  }
   return s;
 }
 
@@ -947,6 +998,8 @@ export function loadState(): { state: GameState; report: OfflineReport | null } 
       starLv: { ...(p.starLv ?? {}) },
       promos: { ...randomChannelPromos(), ...(p.promos ?? {}) },
       promoCounter: typeof p.promoCounter === 'number' ? p.promoCounter : 0,
+      decorOwned: Array.isArray(p.decorOwned) ? Array.from(new Set([...DEFAULT_DECOR_OWNED, ...p.decorOwned])) : [...DEFAULT_DECOR_OWNED],
+      decorEquipped: { ...DEFAULT_DECOR_EQUIPPED, ...(p.decorEquipped ?? {}) },
       seTickets: { ...(p.seTickets ?? {}) },
       seTicketClaimed: Array.isArray(p.seTicketClaimed) ? p.seTicketClaimed : [],
       claimedMilestones: Array.isArray(p.claimedMilestones) ? p.claimedMilestones : [],

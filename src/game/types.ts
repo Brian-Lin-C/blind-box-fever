@@ -74,6 +74,8 @@ export interface GameState {
   autoFillEmpty: boolean; // 抽到新品是否自动补墙上空位（默认关，墙上只放玩家最喜欢的）
   seTickets: Record<string, number>; // 各系列大隐藏必中券库存（永久保留）
   seTicketClaimed: string[]; // 已领过集齐小隐藏必中券的系列（终身防重复）
+  decorOwned: string[]; // 已购买拥有的装修 id（买断永久累计人气）
+  decorEquipped: Record<string, string>; // 当前穿戴：showcase/pedestal/wallArtL/wallArtR/ceiling/propL/propR/coating/tablecloth/cardSkin
   wishTargetId: string | null; // 许愿池目标（需天赋解锁）
   hotSeries: SeriesId; // 当前市场热搜系列
   upgrades: Record<UpgradeId, number>;
