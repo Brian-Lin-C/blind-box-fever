@@ -121,13 +121,16 @@ export interface SpawnResult {
 export interface PairResult {
   ok: boolean;
   reason?: string;
+  kind?: 'pair' | 'same' | 'triple'; // 普通同色碰 / 同款碰 / 连线三连大满贯
   slotA: number;
   slotB: number;
+  slotC?: number; // 三连大满贯时的第 3 格下标
   idA: string;
   idB: string;
+  idC?: string; // 三连时的第 3 只 id
   name: string;
   color: number;
   reward: number; // 本次配对给本单追加的提成（结单统一入账）
-  combo: number; // 本单内累计第几对
+  combo: number; // 本单内累计第几次碰
   clearBonus?: number; // 触发清台额外加拆的袋数
 }

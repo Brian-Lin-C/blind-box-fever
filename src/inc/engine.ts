@@ -81,7 +81,7 @@ export function loadIncState(): IncState {
       ordersDone: typeof p.ordersDone === 'number' ? p.ordersDone : 0,
       nextQueue: Array.isArray(p.nextQueue) ? p.nextQueue : [],
       currentOrder: !isLegacy && p.currentOrder ? p.currentOrder : null,
-      board: Array(BOARD_SLOTS).fill(null), // 桌面总是当前这一单的公仔，载入时干净开单
+      board: Array.isArray(p.board) && p.board.length === BOARD_SLOTS ? p.board.map((b, i) => (b ? { ...b, slot: i } : null)) : Array(BOARD_SLOTS).fill(null),
       lastOrderSummary: null,
       orderCooldownUntil: 0,
     };
@@ -458,7 +458,7 @@ export function spawnBag(s: IncState, forceColor?: number): SpawnResult {
   let pairableSlot: number | undefined;
   for (let i = 0; i < BOARD_SLOTS; i++) {
     const b = s.board[i];
-    if (b && b.color === color && b.slot !== slotIndex) { pairableSlot = i; break; }
+    if (b && (b.color === color || b.id === item.id) && b.slot !== slotIndex) { pairableSlot = i; break; }
   }
 
   return {
@@ -468,7 +468,50 @@ export function spawnBag(s: IncState, forceColor?: number): SpawnResult {
   };
 }
 
-export function findPairOnBoard(s: IncState): [number, number] | null {
+// 新牌型奖励倍率（多给钱与小费，不加袋！）
+export const SAME_REWARD_MULT = 1.8; // 同款碰提成倍率
+export const TRIPLE_REWARD_MULT = 3.8; // 三连大满贯提成倍率（一次消3只）
+export const TRIPLE_TIP_BONUS = 0.12; // 三连大满贯给本单小费加成
+
+// 4×3 桌面共 14 条三连线路：横 6 条、竖 4 条、斜 4 条（均为连续 3 格）
+export const BOARD_LINES: number[][] = (() => {
+  const lines: number[][] = [];
+  for (let r = 0; r < 3; r++) for (let c = 0; c <= 1; c++) lines.push([r * 4 + c, r * 4 + c + 1, r * 4 + c + 2]);
+  for (let c = 0; c < 4; c++) lines.push([c, 4 + c, 8 + c]);
+  for (let c = 0; c <= 1; c++) lines.push([c, 4 + c + 1, 8 + c + 2]); // 主斜 \
+  for (let c = 2; c <= 3; c++) lines.push([c, 4 + c - 1, 8 + c - 2]); // 副斜 /
+  return lines;
+})();
+
+/** 可配对判定：衬卡底色相同 OR 公仔款式相同（同款异色也能碰！） */
+export function canPairItems(a: { id: string; color: number } | null, b: { id: string; color: number } | null): boolean {
+  return !!(a && b && a.id && (a.color === b.color || a.id === b.id));
+}
+
+/** 当前桌面上已成型（连续 3 格同底色）的三连线路列表 */
+export function findTripleLines(s: IncState): number[][] {
+  const out: number[][] = [];
+  for (const line of BOARD_LINES) {
+    const [a, b, c] = line;
+    const ta = s.board[a], tb = s.board[b], tc = s.board[c];
+    if (ta && tb && tc && ta.color === tb.color && tb.color === tc.color) out.push(line);
+  }
+  return out;
+}
+
+/** 机械手智能选招：优先三连大满贯 -> 其次同款碰(1.8x) -> 最后同色碰 */
+export function findBestArmMove(s: IncState): [number, number] | null {
+  const triples = findTripleLines(s);
+  if (triples.length > 0) return [triples[0][0], triples[0][1]];
+  // 找同款（哪怕异色）
+  const firstById: Record<string, number> = {};
+  for (let i = 0; i < BOARD_SLOTS; i++) {
+    const b = s.board[i];
+    if (!b) continue;
+    if (firstById[b.id] !== undefined) return [firstById[b.id], i];
+    firstById[b.id] = i;
+  }
+  // 普通同色
   const firstByColor: Record<number, number> = {};
   for (let i = 0; i < BOARD_SLOTS; i++) {
     const b = s.board[i];
@@ -479,26 +522,72 @@ export function findPairOnBoard(s: IncState): [number, number] | null {
   return null;
 }
 
+export function findPairOnBoard(s: IncState): [number, number] | null {
+  // 检查是否存在任意可碰对子（同色或同款），用于结单条件与提示
+  const firstByColor: Record<number, number> = {};
+  const firstById: Record<string, number> = {};
+  let best: [number, number] | null = null;
+  for (let i = 0; i < BOARD_SLOTS; i++) {
+    const b = s.board[i];
+    if (!b) continue;
+    if (best === null) {
+      if (firstByColor[b.color] !== undefined) best = [firstByColor[b.color], i];
+      else if (firstById[b.id] !== undefined) best = [firstById[b.id], i];
+    }
+    if (firstByColor[b.color] === undefined) firstByColor[b.color] = i;
+    if (firstById[b.id] === undefined) firstById[b.id] = i;
+  }
+  return best;
+}
+
 export function pairSlots(s: IncState, slotA: number, slotB: number, combo = 0): PairResult {
   const a = s.board[slotA], b = s.board[slotB];
-  if (!a || !b || slotA === slotB) return { ok: false, reason: '这两格不能配对', slotA, slotB, idA: '', idB: '', name: '', color: 0, reward: 0, combo };
-  if (a.color !== b.color) return { ok: false, reason: '衬卡底色不一样，找同底色伙伴吧！', slotA, slotB, idA: a.id, idB: b.id, name: '', color: a.color, reward: 0, combo };
+  if (!a || !b || slotA === slotB) return { ok: false, kind: 'pair', reason: '这两格不能配对', slotA, slotB, idA: '', idB: '', name: '', color: 0, reward: 0, combo };
+  if (!canPairItems(a, b)) return { ok: false, kind: 'pair', reason: '要同底色或同款才能碰哦！', slotA, slotB, idA: a.id, idB: b.id, name: '', color: a.color, reward: 0, combo };
+
+  // 判定是否触发「连线三连大满贯」：同色碰时，若这两格与第 3 格恰好构成一条同底色直线 -> 3 只一起消！
+  let slotC: number | undefined;
+  let idC: string | undefined;
+  let kind: 'pair' | 'same' | 'triple' = a.id === b.id ? 'same' : 'pair';
+
+  if (a.color === b.color) {
+    for (const line of BOARD_LINES) {
+      if (!line.includes(slotA) || !line.includes(slotB)) continue;
+      const third = line.find((x) => x !== slotA && x !== slotB)!;
+      const tc = s.board[third];
+      if (tc && tc.color === a.color) {
+        slotC = third;
+        idC = tc.id;
+        kind = 'triple';
+        break;
+      }
+    }
+  }
 
   const o = s.currentOrder;
   s.board[slotA] = null;
   s.board[slotB] = null;
-  s.pairCount++;
+  if (slotC !== undefined) s.board[slotC] = null;
 
   let reward = 0;
   let clearBonus = 0;
   if (o) {
     o.pairs++;
-    const comboMult = 1 + Math.min(0.5, (o.pairs - 1) * 0.03); // 本单内连续配对提成小加成
-    reward = o.packPrice * 0.85 * profitMult(s) * comboMult;
-    o.pairCash += reward; // 计入本单提成，结单发货时统一入账！
+    s.pairCount++;
+    const comboMult = 1 + Math.min(0.5, (o.pairs - 1) * 0.03);
+    const base = o.packPrice * 0.85 * profitMult(s) * comboMult;
+    if (kind === 'triple') {
+      reward = base * TRIPLE_REWARD_MULT;
+      o.tipBonus += TRIPLE_TIP_BONUS; // 三连大满贯额外提升本单小费！
+    } else if (kind === 'same') {
+      reward = base * SAME_REWARD_MULT; // 同款碰 1.8 倍提成
+    } else {
+      reward = base;
+    }
+    o.pairCash += reward; // 全部记入本单提成，结单统一入账（不加袋，保持慢节奏！）
     o.lastActionAt = Date.now();
 
-    // 清台奖励：桌面碰光 且 距上次清台已拆 >=3 袋 且 有加袋额度 -> 加拆 3 袋
+    // 清台加袋规则保持不变（受每单 bonusCap 封顶）
     const boardNowEmpty = s.board.every((x) => !x);
     if (boardNowEmpty && o.opened - o.lastClearOpened >= 3 && o.bonusLeft > 0) {
       clearBonus = Math.min(3, o.bonusLeft);
@@ -507,16 +596,18 @@ export function pairSlots(s: IncState, slotA: number, slotB: number, combo = 0):
       o.lastClearOpened = o.opened;
       o.clearHits++;
     }
+  } else {
+    s.pairCount++;
   }
 
   return {
-    ok: true, slotA, slotB, idA: a.id, idB: b.id, name: a.name, color: a.color,
+    ok: true, kind, slotA, slotB, slotC, idA: a.id, idB: b.id, idC, name: a.name, color: a.color,
     reward, combo: o ? o.pairs : combo + 1, clearBonus,
   };
 }
 
 export function autoPairOnce(s: IncState, combo = 0): PairResult | null {
-  const found = findPairOnBoard(s);
+  const found = findBestArmMove(s);
   if (!found) return null;
   return pairSlots(s, found[0], found[1], combo);
 }

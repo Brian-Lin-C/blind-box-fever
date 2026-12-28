@@ -9,7 +9,7 @@ import {
   buyUpgrade, upgradeQuote, UPGRADE_DEFS, UPGRADE_MAX_LV, levelOf, unlockSeries, canUnlockSeries, branchCost, buyBranch,
   applyOffline, checkMilestones, ensureCurrentOrder, tryFinishOrder, orderEstimatedTotal,
   autoRate, pairerInterval, profitMult, totalIncomePerSec, shelfIncomePerSec, getShelfSlots,
-  INC_MILESTONES, branchMult, BOARD_SLOTS, INC_SAVE_KEY,
+  INC_MILESTONES, branchMult, BOARD_SLOTS, INC_SAVE_KEY, canPairItems, BOARD_LINES,
 } from './inc/engine';
 import type { IncState, SpawnResult, UpgradeKey, PairResult } from './inc/types';
 import { liveSfx } from './live/sfx';
@@ -22,9 +22,10 @@ import type { SeriesId } from './game/types';
 
 interface MergeFx {
   id: number;
-  slotA: number; slotB: number;
-  xA: number; yA: number; xB: number; yB: number; mx: number; my: number;
-  idA: string; idB: string; color: number;
+  kind: 'pair' | 'same' | 'triple';
+  slotA: number; slotB: number; slotC?: number;
+  xA: number; yA: number; xB: number; yB: number; xC: number; yC: number; mx: number; my: number;
+  idA: string; idB: string; idC?: string; color: number;
   reward: number; combo: number; auto: boolean; clearBonus: number; delayMs: number;
 }
 interface FloatItem { id: number; text: string; color: string; x: number; y: number; big?: boolean }
@@ -97,31 +98,48 @@ export function App() {
     window.setTimeout(() => setBanner((cur) => (cur?.id === id ? null : cur)), 3000);
   }, []);
 
-  const pushMergeAnim = useCallback((slotA: number, slotB: number, idA: string, idB: string, color: number, reward: number, combo: number, isAuto: boolean, clearBonus = 0, delayMs = 0) => {
-    const xA = (slotA % 4) * 25 + 12.5, yA = Math.floor(slotA / 4) * 33.333 + 16.666;
-    const xB = (slotB % 4) * 25 + 12.5, yB = Math.floor(slotB / 4) * 33.333 + 16.666;
-    const mx = (xA + xB) / 2, my = (yA + yB) / 2;
+  const pushMergeAnim = useCallback((res: PairResult, isAuto: boolean, delayMs = 0) => {
+    const pos = (s: number) => ({ x: (s % 4) * 25 + 12.5, y: Math.floor(s / 4) * 33.333 + 16.666 });
+    const pA = pos(res.slotA), pB = pos(res.slotB);
+    const hasC = res.slotC !== undefined && !!res.idC;
+    const pC = hasC ? pos(res.slotC!) : { x: pA.x, y: pA.y };
+    const mx = hasC ? (pA.x + pB.x + pC.x) / 3 : (pA.x + pB.x) / 2;
+    const my = hasC ? (pA.y + pB.y + pC.y) / 3 : (pA.y + pB.y) / 2;
     const id = Date.now() + Math.random();
-    setMerges((prev) => [...prev.slice(-2), { id, slotA, slotB, xA, yA, xB, yB, mx, my, idA, idB, color, reward, combo, auto: isAuto, clearBonus, delayMs }]);
-    window.setTimeout(() => setMerges((prev) => prev.filter((m) => m.id !== id)), 1360 + delayMs);
+    setMerges((prev) => [...prev.slice(-2), {
+      id, kind: res.kind || 'pair', slotA: res.slotA, slotB: res.slotB, slotC: res.slotC,
+      xA: pA.x, yA: pA.y, xB: pB.x, yB: pB.y, xC: pC.x, yC: pC.y, mx, my,
+      idA: res.idA, idB: res.idB, idC: res.idC, color: res.color,
+      reward: res.reward, combo: res.combo, auto: isAuto, clearBonus: res.clearBonus || 0, delayMs,
+    }]);
+    window.setTimeout(() => setMerges((prev) => prev.filter((m) => m.id !== id)), 1480 + delayMs);
   }, []);
 
   const playPairSuccess = useCallback((res: PairResult, isAuto: boolean, delayMs = 0) => {
     if (!res.ok) return;
     lastPairAtRef.current = Date.now();
     comboRef.current = res.combo;
-    // 音效对齐 0.4s 飞拢动画：相撞时响铃，随后清脆收钱音
-    window.setTimeout(() => {
-      liveSfx.bell(Math.min(10, res.combo + 1), true);
-      window.setTimeout(() => liveSfx.coin(), 130);
-    }, delayMs + 310);
+    if (res.kind === 'triple') {
+      // 三连大满贯：三声递进铃音 + 收钱音，爽感拉满！
+      window.setTimeout(() => {
+        liveSfx.bell(5, true);
+        window.setTimeout(() => liveSfx.bell(7, true), 90);
+        window.setTimeout(() => liveSfx.bell(10, true), 180);
+        window.setTimeout(() => liveSfx.coin(), 330);
+      }, delayMs + 330);
+    } else {
+      window.setTimeout(() => {
+        liveSfx.bell(Math.min(10, res.combo + (res.kind === 'same' ? 3 : 1)), true);
+        window.setTimeout(() => liveSfx.coin(), 130);
+      }, delayMs + 310);
+    }
     if (isAuto) setArmSwing((t) => t + 1);
-    pushMergeAnim(res.slotA, res.slotB, res.idA, res.idB, res.color, res.reward, res.combo, isAuto, res.clearBonus || 0, delayMs);
+    pushMergeAnim(res, isAuto, delayMs);
     if (res.clearBonus) {
       window.setTimeout(() => {
         liveSfx.sr();
         pushFloat(`✨ 清台！加拆 ${res.clearBonus} 袋！`, '#e8503a', 50, 30, true);
-      }, delayMs + 200);
+      }, delayMs + 300);
     }
   }, [pushMergeAnim, pushFloat]);
 
@@ -308,17 +326,19 @@ export function App() {
         const src = s.board[d.fromSlot];
         if (src && target !== null && target !== d.fromSlot) {
           const dst = s.board[target];
-          if (dst && dst.color === src.color) {
+          if (dst && canPairItems(src, dst)) {
             doPairSlots(d.fromSlot, target, false);
             setSelectedSlot(null);
           } else if (!dst) {
+            // 拖到空格：摆位置凑三连/调整阵型！刷新操作时间防系统抢结单
             s.board[target] = { ...src, slot: target };
             s.board[d.fromSlot] = null;
+            if (s.currentOrder) s.currentOrder.lastActionAt = Date.now();
             liveSfx.click();
             setSelectedSlot(null);
             commit();
           } else {
-            pushFloat('要相同衬卡底色才能碰哦', '#e8503a', 50, 28, true);
+            pushFloat('要同底色或同款才能碰哦', '#e8503a', 50, 28, true);
           }
         }
         setDragVisual(null);
@@ -333,7 +353,7 @@ export function App() {
           liveSfx.click();
         } else {
           const a = s.board[curSel], b = s.board[slot];
-          if (a && b && a.color === b.color) {
+          if (a && b && canPairItems(a, b)) {
             doPairSlots(curSel, slot, false);
             setSelectedSlot(null);
           } else {
@@ -406,22 +426,59 @@ export function App() {
   const boardCount = s.board.filter(Boolean).length;
   const pairTotalOnBoard = curOrder ? orderEstimatedTotal(s) : 0;
 
-  // 可配对位置高亮
+  // 可配对位置高亮（同色或同款均算可碰）
   const pairableSlots = new Set<number>();
-  const colorCount: Record<number, number> = {};
-  for (const b of s.board) if (b) colorCount[b.color] = (colorCount[b.color] || 0) + 1;
-  s.board.forEach((b, i) => { if (b && colorCount[b.color] >= 2) pairableSlots.add(i); });
+  s.board.forEach((b, i) => {
+    if (!b) return;
+    for (let j = 0; j < BOARD_SLOTS; j++) {
+      if (j !== i && s.board[j] && canPairItems(b, s.board[j])) { pairableSlots.add(i); break; }
+    }
+  });
   const hasPairOnBoard = findPairOnBoard(s) !== null;
   const dragItem = dragVisual ? s.board[dragVisual.fromSlot] : null;
+  const selectedItem = selectedSlot !== null ? s.board[selectedSlot] : null;
+
+  // 判断某 slot 是否与选中/拖拽项构成三连、同款或同色关系
+  const relationWith = (source: { id: string; color: number } | null, targetSlot: number): 'triple' | 'same' | 'color' | null => {
+    const target = s.board[targetSlot];
+    if (!source || !target || !canPairItems(source, target)) return null;
+    if (source.color === target.color) {
+      for (const line of BOARD_LINES) {
+        // 若 source 在桌上的某个位置（拖拽或选中）与 target 及第三格构成同底色直线
+        const srcSlots: number[] = dragItem && source === dragItem && dragVisual ? [dragVisual.fromSlot] : selectedSlot !== null ? [selectedSlot] : [];
+        const thirdSlots = line.filter((x) => x !== targetSlot && !srcSlots.includes(x));
+        if (srcSlots.length === 1 && line.includes(srcSlots[0]) && line.includes(targetSlot) && thirdSlots.length === 1) {
+          const tc = s.board[thirdSlots[0]];
+          if (tc && tc.color === source.color) return 'triple';
+        }
+      }
+      return 'color';
+    }
+    return 'same';
+  };
+
+  // 听牌提示：线上已有 2 只同底色、第 3 格为空 -> 提示「三连位」
+  const listenEmptyColor: Map<number, number> = new Map();
+  for (const line of BOARD_LINES) {
+    const items = line.map((sl) => s.board[sl]);
+    const emptyIdx = items.findIndex((x) => !x);
+    if (emptyIdx < 0) continue;
+    const others = items.filter(Boolean) as NonNullable<typeof items[number]>[];
+    if (others.length === 2 && others[0].color === others[1].color) {
+      const emptySlot = line[emptyIdx];
+      if (!listenEmptyColor.has(emptySlot)) listenEmptyColor.set(emptySlot, others[0].color);
+    }
+    if (listenEmptyColor.size >= 3) break;
+  }
 
   // 新手动态引导文案（前 5 单智能提示当前该做什么）
   let guideText = '';
   if (s.ordersDone < 5) {
     if (!curOrder) guideText = '📦 太棒啦！刚才那一单已经打包寄走，马上迎接下一位顾客～';
     else if (curOrder.queue > 0 && boardCount === 0) guideText = `👉 第 1 步：点下方红色大按钮【拆盲袋】，把 ${curOrder.customerName} 买的盲袋拆到桌上！`;
-    else if (curOrder.queue > 0 && hasPairOnBoard) guideText = `👉 桌上有【相同衬卡底色】的两只公仔！把它们拖到一起碰掉（或点第一只再点另一只）！`;
+    else if (curOrder.queue > 0 && hasPairOnBoard) guideText = `👉 桌上有可碰的对子！把【同底色】或【同款公仔】拖一起碰掉（或点两只）！`;
     else if (curOrder.queue > 0) guideText = `继续点【拆盲袋】！拆中客人的许愿色（${INC_COLORS[curOrder.wishColor].name}）会额外加拆 1 袋～`;
-    else if (hasPairOnBoard) guideText = '本单袋拆完啦！把桌上同底色的两只拖一起碰掉就能结单（买「配对机械手」以后自动碰）！';
+    else if (hasPairOnBoard) guideText = '本单袋拆完啦！把桌上同底色或同款的两只碰掉就能结单（买「配对机械手」自动碰）！';
   }
 
   const hintFlashing = Date.now() < pairHintUntil;
@@ -613,7 +670,7 @@ export function App() {
                     <div className="sticker-tag min-w-0 rounded-xl bg-[#bfead7] px-2 py-1 text-center">
                       <div className="text-[9px] font-black text-[#1d5c43]">本单预计收入</div>
                       <div data-order-est-income="true" className="tabular truncate text-base font-black leading-tight text-[#143f2e]">¥{fmtCN(pairTotalOnBoard)}</div>
-                      <div className="text-[9px] font-bold text-[#1d5c43]">已碰 {curOrder.pairs} 对 · 结单发</div>
+                      <div className="text-[9px] font-bold text-[#1d5c43]">已碰 {curOrder.pairs} 次 · 结单发</div>
                     </div>
                   </div>
 
@@ -735,9 +792,9 @@ export function App() {
             <div data-wood-mat="true" style={{ height: 'clamp(258px, calc(100vh - 326px), 436px)' }} className="wood-mat relative flex min-h-0 flex-1 max-w-[640px] flex-col overflow-hidden rounded-[1.8rem] p-2.5 sm:p-3">
               {/* 新手动态引导条 / 规则一句话 */}
               <div className={`mb-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border-2 border-[#3b2a1e] px-3 py-1 text-[11px] font-black ${guideText ? 'bg-[#fff4cc]' : 'bg-[#ffd84d]'}`}>
-                <span data-guide-banner="true">{guideText || '📌 碰的是「衬卡底色」：相同底板颜色的两只拖一起（或点两只）碰掉！'}</span>
+                <span data-guide-banner="true">{guideText || '📌 同底色碰 · 同款碰(×1.8) · 同底色3只连成横/竖/斜一线碰出大满贯！'}</span>
                 {s.ordersDone >= 5 && curOrder && curOrder.pairs >= 3 && (
-                  <span className="sticker-tag rounded-lg bg-[#e8503a] px-2 py-0.5 text-[11px] text-white">本单已碰 {curOrder.pairs} 对</span>
+                  <span className="sticker-tag rounded-lg bg-[#e8503a] px-2 py-0.5 text-[11px] text-white">本单已碰 {curOrder.pairs} 次</span>
                 )}
               </div>
 
@@ -745,22 +802,63 @@ export function App() {
                 {s.board.map((b, slotIdx) => {
                   const isDraggingThis = dragVisual && dragVisual.fromSlot === slotIdx && dragVisual.fromSlot >= 0;
                   const isSelected = selectedSlot === slotIdx;
-                  const isHoverTarget = dragVisual && dragVisual.hoverSlot === slotIdx && dragVisual.fromSlot !== slotIdx;
-                  const hoverSameColor = isHoverTarget && dragItem && b && b.color === dragItem.color;
-                  const hoverEmptySlot = isHoverTarget && !b;
-                  const hoverWrongColor = isHoverTarget && b && dragItem && b.color !== dragItem.color;
 
-                  const isSelectedPartner = selectedSlot !== null && selectedSlot !== slotIdx && b && s.board[selectedSlot]?.color === b.color;
-                  const hintPairGlow = s.pairCount < 8 && b && pairableSlots.has(slotIdx);
+                  // 1) 拖拽悬停时的即时反馈
+                  let hoverCls = '';
+                  if (dragVisual && dragVisual.hoverSlot === slotIdx && dragVisual.fromSlot !== slotIdx && dragItem) {
+                    if (!b) {
+                      // 拖到空格：检查放下后是否能直接形成三连！
+                      let formsTriple = false;
+                      for (const line of BOARD_LINES) {
+                        if (!line.includes(slotIdx)) continue;
+                        const otherTwo = line.filter((x) => x !== slotIdx).map((sl) => s.board[sl]);
+                        if (otherTwo[0] && otherTwo[1] && otherTwo[0].color === dragItem.color && otherTwo[1].color === dragItem.color) { formsTriple = true; break; }
+                      }
+                      hoverCls = formsTriple ? 'bg-[#fff0b8] ring-4 ring-[#e6a400]' : 'bg-[#d8f3ff] ring-2 ring-[#38bdf8]';
+                    } else {
+                      const rel = relationWith(dragItem, slotIdx);
+                      if (rel === 'triple') hoverCls = 'bg-[#fff0b8] ring-4 ring-[#e6a400]';
+                      else if (rel === 'same') hoverCls = 'bg-[#efe6ff] ring-4 ring-[#8b5cf6]';
+                      else if (rel === 'color') hoverCls = 'ring-4 ring-[#2cb67d]';
+                      else hoverCls = 'ring-2 ring-[#e8503a]/50';
+                    }
+                  }
+
+                  // 2) 选中某只时高亮所有可碰伙伴与三连相关格
+                  let selCls = '';
+                  if (!hoverCls && selectedItem && selectedSlot !== slotIdx) {
+                    const rel = relationWith(selectedItem, slotIdx);
+                    if (rel === 'triple') selCls = 'bg-[#fff4c2] ring-4 ring-[#e6a400]';
+                    else if (rel === 'same') selCls = 'bg-[#f3edff] ring-4 ring-[#8b5cf6]';
+                    else if (rel === 'color') selCls = 'bg-[#e9f9f0] ring-4 ring-[#2cb67d]';
+                  }
+
+                  // 3) 听牌空位高亮（拖选了一只对应颜色的公仔时高亮它的三连落点，平时轻金虚线提示）
+                  let listenCls = '';
+                  if (!b && !hoverCls) {
+                    const lColor = listenEmptyColor.get(slotIdx);
+                    if (lColor !== undefined) {
+                      if (selectedItem && selectedItem.color === lColor) listenCls = 'ring-4 ring-[#e6a400] bg-[#fff4c2]';
+                      else if (!selectedItem) listenCls = 'border-2 border-dashed border-[#e0a22a] bg-[#fff6d6]/60';
+                    }
+                  }
+
+                  const hintPairGlow = s.pairCount < 6 && b && pairableSlots.has(slotIdx) && !selectedItem;
+
+                  let ringClass = 'wood-slot-empty';
+                  if (hoverCls) ringClass = hoverCls;
+                  else if (isSelected) ringClass = 'bg-[#ffe48a] ring-4 ring-[#e8503a]';
+                  else if (selCls) ringClass = selCls;
+                  else if (hintFlashing && pairableSlots.has(slotIdx)) ringClass = 'ring-4 ring-[#e8503a] bg-[#ffe9b8]';
+                  else if (listenCls) ringClass = listenCls;
+                  else if (hintPairGlow) ringClass = 'ring-2 ring-[#2cb67d]/70';
 
                   return (
                     <div
                       key={slotIdx}
                       data-slot={slotIdx}
-                      className={`relative flex min-h-0 flex-col items-center justify-center overflow-hidden rounded-2xl p-1 transition ${
-                        hoverSameColor ? 'ring-4 ring-[#2cb67d]' : hoverWrongColor ? 'bg-[#ffd6ce] ring-2 ring-[#e8503a]' : hoverEmptySlot ? 'bg-[#d8f3ff] ring-2 ring-[#38bdf8]' : isSelected ? 'bg-[#ffe48a] ring-4 ring-[#e8503a]' : hintFlashing && pairableSlots.has(slotIdx) ? 'ring-4 ring-[#e8503a] bg-[#ffe9b8]' : isSelectedPartner || hintPairGlow ? 'ring-2 ring-[#2cb67d]' : 'wood-slot-empty'
-                      }`}
-                      style={b && hoverSameColor ? { background: INC_COLORS[b.color].bg } : undefined}
+                      className={`relative flex min-h-0 flex-col items-center justify-center overflow-hidden rounded-2xl p-1 transition ${ringClass}`}
+                      style={b && hoverCls && (hoverCls.includes('ring-[#2cb67d]')) ? { background: INC_COLORS[b.color].bg } : undefined}
                     >
                       {b ? (
                         <motion.div
@@ -795,7 +893,12 @@ export function App() {
                           </div>
                         </motion.div>
                       ) : (
-                        <div className="flex h-full w-full items-center justify-center text-xs font-bold text-[#b89d74]">{slotIdx + 1}</div>
+                        <div className="flex h-full w-full flex-col items-center justify-center text-xs font-bold text-[#b89d74]">
+                          <span>{slotIdx + 1}</span>
+                          {!hoverCls && listenEmptyColor.has(slotIdx) && (
+                            <span className="mt-0.5 rounded bg-[#ffd84d]/80 px-1 text-[9px] font-black text-[#7a4d00]">3连位</span>
+                          )}
+                        </div>
                       )}
                     </div>
                   );
@@ -809,51 +912,63 @@ export function App() {
                         <motion.img
                           src={incImgUrl(m.idA)} alt=""
                           initial={{ left: `${m.xA}%`, top: `${m.yA}%`, scale: 1.02, opacity: 0 }}
-                          animate={{ left: `${m.mx}%`, top: `${m.my}%`, scale: 0.5, opacity: [0, 1, 0] }}
+                          animate={{ left: `${m.mx}%`, top: `${m.my}%`, scale: 0.45, opacity: [0, 1, 0] }}
                           transition={{ duration: 0.4, delay: m.delayMs / 1000, ease: 'easeInOut' }}
                           className="absolute h-16 w-16 -translate-x-1/2 -translate-y-1/2 object-contain drop-shadow-lg"
                         />
                         <motion.img
                           src={incImgUrl(m.idB)} alt=""
                           initial={{ left: `${m.xB}%`, top: `${m.yB}%`, scale: 1.02, opacity: 0 }}
-                          animate={{ left: `${m.mx}%`, top: `${m.my}%`, scale: 0.5, opacity: [0, 1, 0] }}
+                          animate={{ left: `${m.mx}%`, top: `${m.my}%`, scale: 0.45, opacity: [0, 1, 0] }}
                           transition={{ duration: 0.4, delay: m.delayMs / 1000, ease: 'easeInOut' }}
                           className="absolute h-16 w-16 -translate-x-1/2 -translate-y-1/2 object-contain drop-shadow-lg"
                         />
+                        {m.kind === 'triple' && m.idC && (
+                          <motion.img
+                            src={incImgUrl(m.idC)} alt=""
+                            initial={{ left: `${m.xC}%`, top: `${m.yC}%`, scale: 1.02, opacity: 0 }}
+                            animate={{ left: `${m.mx}%`, top: `${m.my}%`, scale: 0.45, opacity: [0, 1, 0] }}
+                            transition={{ duration: 0.4, delay: m.delayMs / 1000, ease: 'easeInOut' }}
+                            className="absolute h-16 w-16 -translate-x-1/2 -translate-y-1/2 object-contain drop-shadow-lg"
+                          />
+                        )}
+                        {/* 冲击光圈（三连用更大双层金环！） */}
                         <motion.div
                           initial={{ left: `${m.mx}%`, top: `${m.my}%`, scale: 0.2, opacity: 0 }}
-                          animate={{ scale: [0.2, 3.2], opacity: [0, 1, 0] }}
-                          transition={{ duration: 0.6, delay: m.delayMs / 1000 + 0.36 }}
-                          className="absolute h-16 w-16 -translate-x-1/2 -translate-y-1/2 rounded-full border-4 border-[#ffd84d]"
+                          animate={{ scale: m.kind === 'triple' ? [0.2, 4.2] : [0.2, 3.0], opacity: [0, 1, 0] }}
+                          transition={{ duration: 0.65, delay: m.delayMs / 1000 + 0.36 }}
+                          className={`absolute h-16 w-16 -translate-x-1/2 -translate-y-1/2 rounded-full ${m.kind === 'triple' ? 'border-[6px] border-[#ffb700] shadow-[0_0_30px_#ffd84d]' : 'border-4 border-[#ffd84d]'}`}
                         />
-                        {[0, 45, 90, 135, 180, 225, 270, 315].map((deg) => {
+                        {(m.kind === 'triple' ? [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330] : [0, 45, 90, 135, 180, 225, 270, 315]).map((deg) => {
                           const rad = (deg * Math.PI) / 180;
+                          const dist = m.kind === 'triple' ? 95 : 70;
                           return (
                             <span
                               key={deg}
                               className="burst-star absolute text-xl"
                               style={{
                                 left: `${m.mx}%`, top: `${m.my}%`,
-                                ['--dx' as string]: `${Math.cos(rad) * 70}px`,
-                                ['--dy' as string]: `${Math.sin(rad) * 70}px`,
+                                ['--dx' as string]: `${Math.cos(rad) * dist}px`,
+                                ['--dy' as string]: `${Math.sin(rad) * dist}px`,
                                 animationDelay: `${m.delayMs / 1000 + 0.36}s`,
                                 animationFillMode: 'both',
+                                color: m.kind === 'triple' ? '#f59e0b' : undefined,
                               }}
                             >✦</span>
                           );
                         })}
                         <motion.div
                           initial={{ left: `${m.mx}%`, top: `${m.my}%`, scale: 0, y: 0, opacity: 0 }}
-                          animate={{ scale: [0, 1.2, 1], y: [-6, -26, -56], opacity: [0, 1, 1, 0] }}
+                          animate={{ scale: m.kind === 'triple' ? [0, 1.4, 1.1] : [0, 1.2, 1], y: [-6, -26, -56], opacity: [0, 1, 1, 0] }}
                           transition={{ duration: 1.05, delay: m.delayMs / 1000 + 0.36, times: [0, 0.2, 0.75, 1] }}
                           className="absolute -translate-x-1/2 -translate-y-1/2 text-center"
                         >
-                          <div className="text-4xl drop-shadow-[0_4px_6px_rgba(59,42,30,0.25)]">🎁</div>
-                          <div className="whitespace-nowrap text-xl font-black text-[#e8503a]" style={{ WebkitTextStroke: '3px #fffdf8', paintOrder: 'stroke fill' }}>
+                          <div className={`${m.kind === 'triple' ? 'text-5xl' : 'text-4xl'} drop-shadow-[0_4px_6px_rgba(59,42,30,0.25)]`}>{m.kind === 'triple' ? '🏆' : '🎁'}</div>
+                          <div className={`whitespace-nowrap ${m.kind === 'triple' ? 'text-2xl' : 'text-xl'} font-black`} style={{ color: m.kind === 'triple' ? '#d97706' : m.kind === 'same' ? '#7c3aed' : '#e8503a', WebkitTextStroke: '3px #fffdf8', paintOrder: 'stroke fill' }}>
                             +¥{fmtCN(m.reward)}
                           </div>
-                          <div className={`mt-0.5 inline-block rounded-md border border-[#3b2a1e] px-1.5 text-[10px] font-black ${m.clearBonus ? 'bg-[#ffd84d] text-[#3b2a1e]' : 'bg-white text-[#3b2a1e]'}`}>
-                            {m.clearBonus ? `清台加拆 +${m.clearBonus} 袋！` : m.auto ? '🦾 机械手 · 本单提成' : '本单提成（结单发）'}
+                          <div className={`mt-0.5 inline-block rounded-md border border-[#3b2a1e] px-1.5 text-[10px] font-black ${m.kind === 'triple' ? 'bg-[#ffd84d] text-[#3b2a1e]' : m.kind === 'same' ? 'bg-[#e5d8ff] text-[#5b21b6]' : 'bg-white text-[#3b2a1e]'}`}>
+                            {m.clearBonus ? `加拆 +${m.clearBonus} 袋！` : m.kind === 'triple' ? '🌟 三连大满贯！小费+12%' : m.kind === 'same' ? '✨ 同款碰 ×1.8' : m.auto ? '🦾 机械手 · 本单提成' : '本单提成（结单发）'}
                           </div>
                         </motion.div>
                       </React.Fragment>
@@ -873,7 +988,7 @@ export function App() {
               <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-[#6b5135]">
                 <span>桌上 {boardCount}/12 只 · {curOrder ? `本单剩 ${curOrder.queue} 袋` : '正在换顾客'} · 拖不动也能点两只</span>
                 <span className="rounded-lg border border-[#d8c7ad] bg-[#fffaf0] px-2 py-0.5 text-[10px] font-black text-[#7d6b58]">
-                  {hasPairOnBoard ? '桌上有对子可碰 · 拖一起或点两只' : s.pairerLv > 0 ? '🦾 机械手值守中' : '手动拖同色配对'}
+                  {hasPairOnBoard ? '有对子可碰 · 同底色/同款' : s.pairerLv > 0 ? '🦾 机械手值守中' : '手动拖同底色/同款'}
                 </span>
               </div>
             </div>
@@ -909,10 +1024,10 @@ export function App() {
                 className={`w-full shrink-0 rounded-2xl px-6 py-2.5 text-center ${hasPairOnBoard ? 'sticker-btn-cream' : 'sticker-btn-mint'}`}
               >
                 <div className="text-lg font-black tracking-wide">
-                  {hasPairOnBoard ? '🖐 本单袋已拆完！去把桌上同色拖一起碰掉' : '🎁 正在给客人打包发货…'}
+                  {hasPairOnBoard ? '🖐 本单袋已拆完！去碰掉桌上剩余对子' : '🎁 正在给客人打包发货…'}
                 </div>
                 <div className={`text-[11px] font-bold ${hasPairOnBoard ? 'text-[#6b4a1b]' : 'text-[#e6fff3]'}`}>
-                  {hasPairOnBoard ? '（点我高亮对子位置）拖一起或点两只配对 · 买「配对机械手」可自动碰' : '结单报酬马上到账，下一位顾客马上入座！'}
+                  {hasPairOnBoard ? '（点我高亮对子位置）同底色或同款可碰 · 买「配对机械手」自动碰' : '结单报酬马上到账，下一位顾客马上入座！'}
                 </div>
               </button>
             ) : (
@@ -1141,10 +1256,11 @@ export function App() {
                 <button onClick={() => setShowRoute(false)} className="sticker-btn h-8 w-8 rounded-lg">×</button>
               </div>
               <p className="mt-3">1️⃣ <b>顾客排单</b>：每位客人买一组盲袋套餐（如拍 1 拆 8），并<b>许愿一种衬卡色</b>。小票上随时看得到他还剩几袋没拆、后面还有谁在排队。</p>
-              <p className="mt-2">2️⃣ <b>衬卡底色就是配对色</b>：公仔下面垫着一张彩色内衬卡纸（整张卡片底色就是它！）。把<b>底色相同</b>的两只拖一起（或点第一只再点同色那只）碰掉！</p>
-              <p className="mt-2">3️⃣ <b>加拆小惊喜</b>：拆中客人许愿色 <b>+1 袋</b>；桌面全部碰空「清台」<b>+3 袋</b>（每单加袋有上限，不会没完没了）。</p>
-              <p className="mt-2">4️⃣ <b>结单换人拿钱</b>：这单盲袋全拆完、桌上也没对可碰时，剩下的散货连同包裹一起寄给客人，<b>底金 + 配对提成 + 小费一次性到账</b>，自动换下一位客人！</p>
-              <p className="mt-2">5️⃣ <b>慢节奏放置</b>：每一袋都看得清再碰！买「配对机械手」自动碰对，买「自动拆袋机」自动拆袋；结单小票默认展示几秒供核对，想连轴转也可点「迎接下一位」或按空格立刻接下一单。</p>
+              <p className="mt-2">2️⃣ <b>三种碰法</b>：① <b>同色碰</b>——底色相同的两只碰；② <b>同款碰</b>——<b>长得一样的同款公仔</b>哪怕底色不同也能碰，提成 ×1.8！</p>
+              <p className="mt-1.5">3️⃣ <b>三连大满贯（位置有讲究！）</b>：横向、竖向或斜向<b>连续 3 格同底色</b>时（可以把公仔拖到空格摆位置凑线！），碰任意两只就会把这条线上 <b>3 只一起消掉</b>，给巨额提成还加 <b>本单小费 +12%</b>！</p>
+              <p className="mt-2">4️⃣ <b>加拆小惊喜</b>：拆中客人许愿色 <b>+1 袋</b>；桌面全部碰空「清台」<b>+3 袋</b>（每单加袋有上限，不会没完没了）。</p>
+              <p className="mt-2">5️⃣ <b>结单换人拿钱</b>：这单盲袋全拆完、桌上也没对可碰时，剩下的散货连同包裹一起寄给客人，<b>底金 + 配对提成 + 小费一次性到账</b>，自动换下一位客人！</p>
+              <p className="mt-2">6️⃣ <b>慢节奏放置</b>：每一袋都看得清再碰！买「配对机械手」自动碰对，买「自动拆袋机」自动拆袋；结单小票默认展示几秒供核对，想连轴转也可点「迎接下一位」或按空格立刻接下一单。</p>
               <button onClick={() => setShowRoute(false)} className="sticker-btn-coral mt-4 w-full rounded-xl py-2 font-black">明白啦！</button>
             </div>
           </div>
