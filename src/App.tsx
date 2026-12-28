@@ -19,7 +19,8 @@ import { DexModal } from './live/components/DexModal';
 import { TutorialGuide, type GuideStepView } from './components/TutorialGuide';
 import { InspectModal } from './live/components/InspectModal';
 import { RoomDecorModal } from './components/RoomDecorModal';
-import { buyRoomDecor, equipRoomDecor, equippedRoomDecor, roomDecorBonusPct } from './inc/roomDecor';
+import { buyRoomDecor, equipRoomDecor, equippedRoomDecor, roomDecorBonusPct, ROOM_DECOR_MAP } from './inc/roomDecor';
+import { DecorCelebrationFx } from './components/DecorCelebrationFx';
 import { RevealOverlay, type RevealPayload } from './live/components/RevealOverlay';
 import type { DropItem } from './live/types';
 import type { SeriesId } from './game/types';
@@ -54,6 +55,9 @@ export function App() {
   const [dexOpen, setDexOpen] = useState<'normal' | 'meme' | null>(null);
   const [shopOpen, setShopOpen] = useState(false);
   const [decorOpen, setDecorOpen] = useState(false);
+  const [decorBurst, setDecorBurst] = useState<{ id: number; name: string; bonusPct: number } | null>(null);
+  const decorBurstTimerRef = useRef<number | null>(null);
+  useEffect(() => () => { if (decorBurstTimerRef.current) window.clearTimeout(decorBurstTimerRef.current); }, []);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [inspectId, setInspectId] = useState<string | null>(null);
   const [reveal, setReveal] = useState<RevealPayload | null>(null);
@@ -1047,8 +1051,8 @@ export function App() {
       {/* 三栏主体 */}
       <div className="relative z-10 flex min-h-0 flex-1 flex-col gap-2.5 overflow-visible p-2 lg:flex-row lg:gap-3 lg:overflow-hidden lg:p-3">
 
-        <aside className={`sticker-panel order-2 flex w-full flex-col rounded-3xl overflow-visible lg:order-none lg:overflow-hidden lg:w-[324px] ${showLeft ? '' : 'hidden'}`}>
-          <div className="flex items-center justify-between border-b-2 border-[#3b2a1e] bg-[#fff4cc] px-3.5 py-2">
+        <aside data-workshop-panel="true" className={`sticker-panel order-2 flex w-full flex-col overflow-hidden rounded-3xl lg:order-none lg:w-[324px] ${showLeft ? '' : 'hidden'}`}>
+          <div className="flex shrink-0 items-center justify-between rounded-t-[22px] border-b-2 border-[#3b2a1e] bg-[#fff4cc] px-3.5 py-2">
             <h2 className="flex items-center gap-1.5 text-xs font-black"><Sparkles className="h-3.5 w-3.5 text-[#e8503a]" /> 升级工坊</h2>
             <div className="flex items-center gap-0.5 rounded-lg border-2 border-[#3b2a1e] bg-white p-0.5">
               {([1, 10, 'max'] as const).map((m) => (
@@ -1059,7 +1063,7 @@ export function App() {
             </div>
           </div>
           {/* 紧凑主播晋升进度（不占两大块文字） */}
-          <div className="border-b-2 border-[#3b2a1e] bg-[#ffeef5] px-3 py-2">
+          <div className="shrink-0 border-b-2 border-[#3b2a1e] bg-[#ffeef5] px-3 py-2">
             <div className="flex items-center justify-between text-[11px] font-black">
               <span>主播 Lv.{s.managerLevel} <span className="text-[#e8503a]">(全场+{Math.round((managerMult(s) - 1) * 100)}%)</span></span>
               <span className="text-[10px] text-[#7d1d4d]">{s.managerLevel >= 15 ? '已满级' : `再买 ${managerProgressToNext(s).need - managerProgressToNext(s).cur} 级晋升`}</span>
@@ -1068,7 +1072,7 @@ export function App() {
               <div className="h-full bg-gradient-to-r from-[#e8503a] to-[#ffb703]" style={{ width: `${Math.min(100, (managerProgressToNext(s).cur / Math.max(1, managerProgressToNext(s).need)) * 100)}%` }} />
             </div>
           </div>
-          <div className="flex-1 space-y-2 overflow-visible p-2.5 lg:overflow-y-auto">
+          <div data-workshop-list="true" className="min-h-0 flex-1 space-y-2 overflow-x-clip overflow-y-visible p-2.5 pb-4 lg:overflow-y-auto">
             {UPGRADE_DEFS.filter((u) => isUpgradeUnlocked(s, u.key)).map((u) => {
               const lv = levelOf(s, u.key);
               const unlocked = isUpgradeUnlocked(s, u.key);
@@ -1722,12 +1726,15 @@ export function App() {
         state={s}
         onClose={() => setDecorOpen(false)}
         onBuy={(id) => {
-        if (buyRoomDecor(sRef.current, id)) {
-        liveSfx.upgrade();
-        saveIncState(sRef.current);
-        commit();
-        showBanner('🎨 新装修已换上！全店收益永久提升～', 'green');
-        }
+          if (buyRoomDecor(sRef.current, id)) {
+            liveSfx.se();
+            window.setTimeout(() => liveSfx.coin(), 130);
+            saveIncState(sRef.current);
+            commit();
+            if (decorBurstTimerRef.current) window.clearTimeout(decorBurstTimerRef.current);
+            setDecorBurst({ id: Date.now() + Math.random(), name: ROOM_DECOR_MAP[id]?.name || '新装修', bonusPct: roomDecorBonusPct(sRef.current) });
+            decorBurstTimerRef.current = window.setTimeout(() => setDecorBurst(null), 1950);
+          }
         }}
         onEquip={(id) => {
         if (equipRoomDecor(sRef.current, id)) {
@@ -1904,6 +1911,9 @@ export function App() {
           </div>
         </div>
       )}
+
+      {/* 购买新装修庆祝：彩带 + 镜头闪光 + 收益徽章（纯穿透不挡点击） */}
+      {decorBurst && <DecorCelebrationFx burst={decorBurst} />}
 
       {/* 真·聚光灯新手引导（不挡鼠标，点高亮目标直接推进） */}
       {(() => {
