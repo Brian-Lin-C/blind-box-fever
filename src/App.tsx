@@ -615,7 +615,7 @@ export function App() {
             <BookOpen className="h-3.5 w-3.5" /> 图鉴 <span className="text-[#8c7a63]">{normalDexCount + memeDexCount}/114</span>
           </button>
           <button onClick={() => setShopOpen(true)} className="sticker-btn flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-black">
-            <Store className="h-3.5 w-3.5" /> 换货盘 <span className="text-[#8c7a63]">({curSeries.short})</span>
+            <Store className="h-3.5 w-3.5" /> 货盘 <span className="text-[#8c7a63]">{s.unlocked.length}/6</span>
           </button>
           <button onClick={() => setDecorOpen(true)} className="sticker-btn rounded-xl px-3 py-2 text-xs font-black">🖼 装修</button>
           <button onClick={() => setSettingsOpen(true)} className="sticker-btn flex h-9 w-9 items-center justify-center rounded-xl"><Settings className="h-4 w-4" /></button>
@@ -690,7 +690,7 @@ export function App() {
                   <img src={incBoxUrl(nextLocked.id)} alt="" className="h-11 w-11 object-contain drop-shadow" />
                   <div>
                     <div className="text-xs font-black">🔓 新货盘：{nextLocked.name}</div>
-                    <div className="text-[10px] font-bold text-[#7d6b58]">新客单价 ¥{fmtCN(nextLocked.packPrice)}（袋价越高单越值钱）</div>
+                    <div className="text-[10px] font-bold text-[#7d6b58]">解锁后顾客会点它！袋价 ¥{fmtCN(nextLocked.packPrice)}</div>
                   </div>
                 </div>
                 <button
@@ -698,7 +698,7 @@ export function App() {
                   onClick={() => {
                     if (unlockSeries(sRef.current, nextLocked.id)) {
                       liveSfx.se();
-                      showBanner(`🎉 新货盘「${nextLocked.name}」上架！下一位新顾客起按新货盘算钱！`, 'green');
+                      showBanner(`🎉 新货盘「${nextLocked.name}」已加入顾客点单池！后续顾客会随机点到它～`, 'green');
                       commit();
                     }
                   }}
@@ -732,7 +732,12 @@ export function App() {
                     <div className="flex min-w-0 items-center gap-2">
                       <div className="sticker-tag flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#ffe4ee] text-lg">{curOrder.avatar}</div>
                       <div className="min-w-0">
-                        <div className="truncate text-xs font-black">{curOrder.customerName}</div>
+                        <div className="flex items-center gap-1">
+                          <span className="truncate text-xs font-black">{curOrder.customerName}</span>
+                          <span className="shrink-0 rounded-md border border-[#3b2a1e] px-1 text-[9px] font-black text-[#3b2a1e]" style={{ background: INC_SERIES_MAP[curOrder.seriesId].accent }} title={`客人指定要拆「${INC_SERIES_MAP[curOrder.seriesId].name}」`}>
+                            {INC_SERIES_MAP[curOrder.seriesId].short}
+                          </span>
+                        </div>
                         <div className="mt-0.5 flex items-center gap-1">
                           <span className="sticker-tag rounded bg-[#ffd84d] px-1.5 py-0 text-[10px] font-black">{curOrder.packLabel}</span>
                           <span className="shrink-0 rounded bg-[#e8503a] px-1 py-0 text-[8px] font-black text-white">●LIVE {viewersText}</span>
@@ -782,7 +787,7 @@ export function App() {
                     <span className="font-black text-[#5b4329]">⏳ 排队顾客：</span>
                     {s.nextQueue.map((p, i) => (
                       <span key={`${p.name}-${i}`} className="rounded-lg border border-[#d8c7ad] bg-[#faf3e6] px-2 py-0 text-[#5b4329]">
-                        {i + 1}.{p.avatar}{p.name}（拍1拆{[6, 8, 17, 30, 45][p.tierIdx]}）
+                        {i + 1}.{p.avatar}（{INC_SERIES_MAP[(p.seriesId || 'forest')].short}·拍1拆{[6, 8, 17, 30, 45][p.tierIdx]}）
                       </span>
                     ))}
                   </div>
@@ -889,7 +894,7 @@ export function App() {
                             <g transform="rotate(-3 40 40)">
                               <rect x="14" y="14" width="52" height="52" rx="5" fill="#fffcf4" stroke="#3b2a1e" strokeWidth="2.5" />
                               <rect x="18" y="20" width="44" height="5" rx="1" fill="#e6dccb" />
-                              <circle cx="40" cy="43" r="13" fill={curSeries.accent} opacity="0.88" />
+                              <circle cx="40" cy="43" r="13" fill={curOrder ? INC_SERIES_MAP[curOrder.seriesId].accent : curSeries.accent} opacity="0.9" />
                               <text x="40" y="47" textAnchor="middle" fontSize="13" fontWeight="900" fill="#3b2a1e">袋</text>
                               <path d="M16 62 h48" stroke="#d8cbb8" strokeWidth="2" strokeDasharray="3 2" />
                             </g>
@@ -897,7 +902,7 @@ export function App() {
                         )}
                       </svg>
                     </motion.div>
-                    <span className="text-[9px] font-black text-[#8c7a63]">{(curOrder?.queue ?? 0) > 0 ? '未拆盲袋堆（点拆）' : '待碰对加拆补货'}</span>
+                    <span className="text-[9px] font-black text-[#6b5135]">{curOrder ? INC_SERIES_MAP[curOrder.seriesId].short + '盲袋' : '盲袋堆'}{(curOrder?.queue ?? 0) > 0 ? '·点拆' : '·待加拆'}</span>
                   </button>
 
                   {/* 呼唤铃（按铃） */}
@@ -1310,7 +1315,7 @@ export function App() {
             )}
             <div className="flex items-center gap-1.5 text-[11px] font-black text-[#5b4329]">
               <img src={incBoxUrl(s.seriesId)} alt="" className="h-5 w-5 object-contain" />
-              当前货盘：{curSeries.name} · 空格键拆袋 · 点右上角「换货盘」切换
+              {curOrder ? `本单点单：${INC_SERIES_MAP[curOrder.seriesId].name}（袋价 ¥${curOrder.packPrice}）` : `货盘授权 ${s.unlocked.length}/6`} · 空格键拆袋 · 顾客系列随机点单
             </div>
           </div>
         </main>
@@ -1433,38 +1438,68 @@ export function App() {
         }} />}
         {reveal && <RevealOverlay key="rev" payload={reveal} suspended={inspectId !== null} onClose={() => setReveal(null)} onInspect={(id) => setInspectId(id)} />}
 
-        {/* 换货盘弹窗 */}
+        {/* 货盘授权与接单偏好弹窗 */}
         {shopOpen && (
           <div className="fixed inset-0 z-[110] flex items-center justify-center bg-[#3b2a1e]/45 p-4 backdrop-blur-[2px]" onClick={(e) => { if (e.target === e.currentTarget) setShopOpen(false); }}>
             <div className="sticker-panel max-h-[88vh] w-full max-w-3xl overflow-y-auto rounded-3xl p-6">
-              <div className="mb-4 flex items-center justify-between">
+              <div className="mb-3 flex items-center justify-between">
                 <div>
-                  <h3 className="text-lg font-black">🛍 换一盘盲袋货盘</h3>
-                  <p className="mt-0.5 text-xs font-bold text-[#7d6b58]">切换后，<b>后面新排到的顾客</b>开始点这个系列的套餐（正在做的这单不受影响）。</p>
+                  <h3 className="text-lg font-black">🛍 货盘授权与接单偏好</h3>
+                  <p className="mt-0.5 text-xs font-bold text-[#7d6b58]">每位顾客会<b>指定点一个已解锁系列</b>来拆；新授权解锁的系列自动加入点单池！</p>
                 </div>
                 <button onClick={() => setShopOpen(false)} className="sticker-btn flex h-9 w-9 items-center justify-center rounded-xl"><X className="h-5 w-5" /></button>
               </div>
+
+              {/* 接单模式切换 */}
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-[#3b2a1e] bg-[#fff4cc] p-3">
+                <div>
+                  <div className="text-xs font-black">当前接单模式：{s.preferSeriesId === 'all' ? '🎲 随机点单（已解锁系列随机挑选）' : `📌 指定只接「${INC_SERIES_MAP[s.preferSeriesId].name}」`}</div>
+                  <div className="text-[11px] font-bold text-[#7d6b58]">随机点单每单像开盲盒；想攒钱更快可指定只接袋价高的系列！</div>
+                </div>
+                <button
+                  onClick={() => { sRef.current.preferSeriesId = 'all'; liveSfx.click(); commit(); }}
+                  className={`rounded-xl px-4 py-2 text-xs font-black ${s.preferSeriesId === 'all' ? 'sticker-btn-coral' : 'sticker-btn'}`}
+                >
+                  🎲 随机接已解锁系列
+                </button>
+              </div>
+
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {INC_SERIES.map((m) => {
                   const unlocked = s.unlocked.includes(m.id);
-                  const cur = s.seriesId === m.id;
+                  const isPreferred = s.preferSeriesId === m.id;
                   return (
-                    <div key={m.id} className={`sticker-card rounded-2xl p-3.5 ${cur ? 'bg-[#fff4cc]' : ''}`}>
+                    <div key={m.id} className={`sticker-card rounded-2xl p-3.5 ${isPreferred ? 'bg-[#fff4cc]' : unlocked ? 'bg-[#fffcf6]' : 'bg-[#f4efe6]'}`}>
                       <div className="flex items-center gap-2.5">
-                        <img src={incBoxUrl(m.id)} alt="" className="h-12 w-12 object-contain" />
+                        <img src={incBoxUrl(m.id)} alt="" className={`h-12 w-12 object-contain ${unlocked ? '' : 'grayscale opacity-70'}`} />
                         <div>
                           <div className="text-sm font-black">{m.name}</div>
-                          <div className="text-xs font-bold text-[#7d6b58]">单袋基准 ¥{fmtCN(m.packPrice)}</div>
+                          <div className="text-xs font-bold text-[#7d6b58]">袋价 ¥{fmtCN(m.packPrice)} · {unlocked ? '已加入点单池' : '未授权'}</div>
                         </div>
                       </div>
                       {unlocked ? (
-                        <button onClick={() => { sRef.current.seriesId = m.id; liveSfx.click(); commit(); setShopOpen(false); }} className={`mt-3 w-full rounded-xl py-2 text-xs font-black ${cur ? 'sticker-btn-cream' : 'sticker-btn-mint'}`}>
-                          {cur ? '✓ 当前货盘' : '切换到此货盘'}
+                        <button
+                          onClick={() => {
+                            sRef.current.preferSeriesId = isPreferred ? 'all' : m.id;
+                            liveSfx.click();
+                            showBanner(isPreferred ? '🎲 已恢复随机接所有已解锁系列' : `📌 已指定只接「${m.name}」顾客（当前这单照常完成）`, 'green');
+                            commit();
+                            setShopOpen(false);
+                          }}
+                          className={`mt-3 w-full rounded-xl py-2 text-xs font-black ${isPreferred ? 'sticker-btn-cream' : 'sticker-btn-mint'}`}
+                        >
+                          {isPreferred ? '✓ 当前只接此系列（点我恢复随机）' : `指定只接「${m.short}」`}
                         </button>
                       ) : (
                         <button
                           disabled={s.cash < m.unlockCost}
-                          onClick={() => { if (unlockSeries(sRef.current, m.id)) { liveSfx.se(); showBanner(`🎉 解锁「${m.name}」！后续新订单按新货盘算钱！`, 'green'); commit(); setShopOpen(false); } }}
+                          onClick={() => {
+                            if (unlockSeries(sRef.current, m.id)) {
+                              liveSfx.se();
+                              showBanner(`🎉 授权解锁「${m.name}」！已加入顾客随机点单池～`, 'green');
+                              commit();
+                            }
+                          }}
                           className={`mt-3 w-full rounded-xl py-2 text-xs font-black ${s.cash >= m.unlockCost ? 'sticker-btn-coral' : 'sticker-btn'}`}
                         >
                           授权解锁 ¥{fmtCN(m.unlockCost)}
@@ -1516,7 +1551,7 @@ export function App() {
                 <h3 className="text-base font-black">📌 一分钟搞懂「顾客排单对对碰」</h3>
                 <button onClick={() => setShowRoute(false)} className="sticker-btn h-8 w-8 rounded-lg">×</button>
               </div>
-              <p className="mt-3">1️⃣ <b>顾客排单</b>：每位客人买一个盲袋套餐（如「拍 1 拆 8」）并<b>许愿一种衬卡色</b>。小票显示当前还有多少袋待拆，后面还有顾客排队。</p>
+              <p className="mt-3">1️⃣ <b>顾客排单点系列</b>：每位客人会从你已解锁的系列里<b>随机点一个系列</b>（小票上的彩色标签就是他点的系列！），买一个套餐（如「拍 1 拆 8」）并<b>许愿一种衬卡色</b>。袋价越高的系列，这单报酬越丰厚！</p>
               <p className="mt-2">2️⃣ <b>核心循环：碰一对，加拆 1 袋！</b>把两只<b>同衬卡底色</b>的公仔碰掉（拖一起或点两只）→ 小票上的「待拆盲袋」立刻 <b>+1 袋</b> → 继续把这些袋子拆出来摆上桌接着碰！直到<b>待拆袋清零且桌上没有同色对子</b>，才结单发货给客人！</p>
               <p className="mt-2">3️⃣ <b>三种加袋来源（共用每单额度池）</b>：碰一对 <b>+1 袋</b>、拆中客人许愿色 <b>+1 袋</b>、桌面碰光「清台」<b>+3 袋</b>。每单有「加拆上限」（例如拍 1 拆 8 最多加拆 16 袋，一单封顶 24 袋）：所以非酋可能只拆 10 袋，欧皇能连碰连拆滚到 20 多袋！额度用完后再碰只给提成，不再加袋。</p>
               <p className="mt-2">4️⃣ <b>牌型奖励</b>：只有<b>同底色</b>才能碰（异色再像也不能碰）；同底色且是<b>同一款公仔</b>（紫框提示）提成 ×1.8；横/竖/斜<b>连续 3 格同底色</b>触发<b>三连大满贯</b>：一次消 3 只、<b>加拆 2 袋</b>、高倍提成还加本单小费！</p>

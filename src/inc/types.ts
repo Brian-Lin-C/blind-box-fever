@@ -25,6 +25,7 @@ export interface CustomerPreview {
   name: string;
   avatar: string;
   tierIdx: number;
+  seriesId: SeriesId; // 该顾客指定要拆的系列
 }
 
 export interface CustomerOrder {
@@ -96,6 +97,7 @@ export interface IncState {
   luckLv: number; // 欧气品控
   branches: number;
   seriesId: SeriesId;
+  preferSeriesId: SeriesId | 'all'; // 'all' = 顾客从已解锁系列中随机点单；否则指定只接某系列顾客
   unlocked: SeriesId[];
   toys: Record<string, ToyRecord>;
   decorOwned: string[];

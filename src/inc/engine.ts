@@ -28,6 +28,7 @@ export function createIncState(): IncState {
     luckLv: 0,
     branches: 0,
     seriesId: 'forest',
+    preferSeriesId: 'all',
     unlocked: ['forest'],
     toys: {},
     decorOwned: [],
@@ -79,8 +80,9 @@ export function loadIncState(): IncState {
       settings: { ...init.settings, ...(p.settings || {}) },
       stats: { ...init.stats, ...(p.stats || {}) },
       orderLv: typeof p.orderLv === 'number' ? p.orderLv : 0,
+      preferSeriesId: (p.preferSeriesId && (p.preferSeriesId === 'all' || (Array.isArray(p.unlocked) && p.unlocked.includes(p.preferSeriesId)))) ? p.preferSeriesId : 'all',
       ordersDone: typeof p.ordersDone === 'number' ? p.ordersDone : 0,
-      nextQueue: Array.isArray(p.nextQueue) ? p.nextQueue : [],
+      nextQueue: Array.isArray(p.nextQueue) ? p.nextQueue.map((q) => ({ ...q, seriesId: q.seriesId || p.seriesId || 'forest' })) : [],
       currentOrder: !isLegacy && p.currentOrder ? p.currentOrder : null,
       board: Array.isArray(p.board) && p.board.length === BOARD_SLOTS ? p.board.map((b, i) => (b ? { ...b, slot: i } : null)) : Array(BOARD_SLOTS).fill(null),
       showcase: Array.isArray(p.showcase) ? p.showcase : [],
@@ -168,7 +170,15 @@ export function generatePreview(s: IncState): CustomerPreview {
   const usedNames = new Set([s.currentOrder?.customerName, ...s.nextQueue.map((p) => p.name)].filter(Boolean));
   const pool = CUSTOMER_POOL.filter((c) => !usedNames.has(c.name));
   const c = (pool.length > 0 ? pool : CUSTOMER_POOL)[Math.floor(Math.random() * (pool.length > 0 ? pool.length : CUSTOMER_POOL.length))];
-  return { name: c.name, avatar: c.avatar, tierIdx };
+  const seriesId = pickSeriesForCustomer(s);
+  return { name: c.name, avatar: c.avatar, tierIdx, seriesId };
+}
+
+/** 顾客点哪个系列：优先玩家手动指定（非'all'时），否则在已解锁系列中随机挑选 */
+export function pickSeriesForCustomer(s: IncState): SeriesId {
+  if (s.preferSeriesId && s.preferSeriesId !== 'all' && s.unlocked.includes(s.preferSeriesId)) return s.preferSeriesId;
+  const pool = s.unlocked.length > 0 ? s.unlocked : ['forest'];
+  return pool[Math.floor(Math.random() * pool.length)] as SeriesId;
 }
 
 function ensureQueueFilled(s: IncState): void {
@@ -190,8 +200,8 @@ export function makeOrderFromPreview(s: IncState, prev: CustomerPreview, forceWi
     tierIdx: prev.tierIdx,
     tierName: tier.name,
     packLabel: `拍 1 拆 ${tier.bags}`,
-    seriesId: s.seriesId,
-    packPrice: INC_SERIES_MAP[s.seriesId].packPrice,
+    seriesId: (prev.seriesId && INC_SERIES_MAP[prev.seriesId]) ? prev.seriesId : s.seriesId,
+    packPrice: INC_SERIES_MAP[(prev.seriesId && INC_SERIES_MAP[prev.seriesId]) ? prev.seriesId : s.seriesId].packPrice,
     wishColor: wish,
     baseBags: tier.bags,
     queue: tier.bags,
@@ -299,9 +309,9 @@ export function estimatePairPerSec(s: IncState): number {
   const avgBase = ORDER_TIERS.reduce((acc, t, i) => acc + t.bags * (ws[i] / totW), 0);
   const estBags = avgBase * 1.85;
   const estPairs = Math.max(1, (estBags - 3.1) / 2);
-  const P = INC_SERIES_MAP[s.seriesId].packPrice;
+  const P = s.preferSeriesId && s.preferSeriesId !== 'all' ? INC_SERIES_MAP[s.preferSeriesId].packPrice : (s.unlocked.reduce((a, id) => a + INC_SERIES_MAP[id].packPrice, 0) / Math.max(1, s.unlocked.length));
   const avgFeeMult = ORDER_TIERS.reduce((acc, t, i) => acc + t.feeMult * (ws[i] / totW), 0);
-  const avgFee = P * avgBase * avgFeeMult * 0.78 * profitMult(s);
+  const avgFee = P * avgBase * avgFeeMult * 0.52 * profitMult(s);
   const estTip = avgFee * (0.25 + 0.025 * estPairs + 0.012 * (estBags - avgBase) + 0.15 + 0.04);
   const estOrderTotal = avgFee + estPairs * P * 0.92 * profitMult(s) + estTip + P * 0.5 * profitMult(s);
   // 拆袋与机械手并行工作，瓶颈取较慢者
@@ -384,6 +394,7 @@ export function unlockSeries(s: IncState, sid: SeriesId): boolean {
   s.cash -= INC_SERIES_MAP[sid].unlockCost;
   s.unlocked.push(sid);
   s.seriesId = sid;
+  s.preferSeriesId = 'all'; // 新系列解锁后自动加入顾客随机点单池
   return true;
 }
 export function branchCost(branches: number): number { return Math.round(15000 * Math.pow(8, branches)); }
@@ -405,7 +416,7 @@ const SERIES_WEIGHTS: Record<string, number[]> = {
   forest: [68, 24, 8], ocean: [60, 28, 12], sweet: [62, 27, 11], magma: [55, 30, 15], astral: [50, 31, 19], cyber: [46, 32, 22],
 };
 
-function rollToy(s: IncState): { id: string; name: string; isMeme: boolean; rarity: string; qIdx: number } {
+function rollToy(s: IncState, sid: SeriesId): { id: string; name: string; isMeme: boolean; rarity: string; qIdx: number } {
   if (Math.random() < 0.05) {
     const memes = Object.values(MEME_MAP_INC);
     const m = memes[Math.floor(Math.random() * memes.length)];
@@ -422,10 +433,10 @@ function rollToy(s: IncState): { id: string; name: string; isMeme: boolean; rari
   if (isSE) { rarity = 'SE'; s.pitySe = 0; }
   else if (Math.random() < 0.006 + s.luckLv * 0.00015) rarity = 'SP';
   else {
-    const base = SERIES_WEIGHTS[s.seriesId] || [68, 24, 8];
+    const base = SERIES_WEIGHTS[sid] || [68, 24, 8];
     rarity = (['N', 'R', 'SR'] as const)[pickIdx([base[0], base[1], base[2] * (1 + s.luckLv * 0.03)])];
   }
-  const pool = (Object.values(TOY_MAP) as { id: string; name: string; series: SeriesId; rarity: string }[]).filter((t) => t.series === s.seriesId && t.rarity === rarity);
+  const pool = (Object.values(TOY_MAP) as { id: string; name: string; series: SeriesId; rarity: string }[]).filter((t) => t.series === sid && t.rarity === rarity);
   const chosen = pool[Math.floor(Math.random() * pool.length)];
   let qw = [10, 34, 32, 18, 6];
   const ls = s.luckLv * 0.5;
@@ -468,7 +479,7 @@ export function spawnBag(s: IncState, forceColor?: number): SpawnResult {
     }
   }
 
-  const t = rollToy(s);
+  const t = rollToy(s, o.seriesId); // 按顾客点单的系列出货！
   const rec = s.toys[t.id] || (s.toys[t.id] = { copies: 0, star: 1, shards: 0, bestQ: t.qIdx });
   rec.copies++;
   if (!t.isMeme && t.qIdx > rec.bestQ) rec.bestQ = t.qIdx;
@@ -678,9 +689,9 @@ export const INC_MILESTONES: MilestoneDef[] = [
   { id: 'm_auto', title: '购置「自动拆袋机」自动拆袋', reward: 200, check: (s) => s.autoLv >= 1, progress: (s) => (s.autoLv >= 1 ? '自动营业中' : '左栏购置 ¥1500') },
   { id: 'm_order10', title: '累计完成 10 单生意', reward: 300, check: (s) => s.ordersDone >= 10, progress: (s) => `${s.ordersDone}/10 单` },
   { id: 'm_sp1', title: '拆出 1 只隐藏款（稀有惊喜！）', reward: 300, check: (s) => s.stats.spCount + s.stats.seCount >= 1, progress: (s) => `${s.stats.spCount + s.stats.seCount}/1` },
-  { id: 'm_ocean', title: '解锁「深海果冻」新货盘', reward: 800, check: (s) => s.unlocked.includes('ocean'), progress: (s) => `授权金 ¥${fmtCN(Math.min(s.cash, INC_SERIES_MAP.ocean.unlockCost))}/${fmtCN(INC_SERIES_MAP.ocean.unlockCost)}` },
+  { id: 'm_ocean', title: '解锁「深海果冻」新货盘', reward: 600, check: (s) => s.unlocked.includes('ocean'), progress: (s) => `授权金 ¥${fmtCN(Math.min(s.cash, INC_SERIES_MAP.ocean.unlockCost))}/${fmtCN(INC_SERIES_MAP.ocean.unlockCost)}` },
   { id: 'm_order50', title: '累计完成 50 单生意', reward: 6000, check: (s) => s.ordersDone >= 50, progress: (s) => `${s.ordersDone}/50 单` },
-  { id: 'm_sweet', title: '解锁「甜心烘焙坊」货盘', reward: 15000, check: (s) => s.unlocked.includes('sweet'), progress: (s) => `授权金 ¥${fmtCN(Math.min(s.cash, INC_SERIES_MAP.sweet.unlockCost))}/${fmtCN(INC_SERIES_MAP.sweet.unlockCost)}` },
+  { id: 'm_sweet', title: '解锁「甜心烘焙坊」货盘', reward: 3000, check: (s) => s.unlocked.includes('sweet'), progress: (s) => `授权金 ¥${fmtCN(Math.min(s.cash, INC_SERIES_MAP.sweet.unlockCost))}/${fmtCN(INC_SERIES_MAP.sweet.unlockCost)}` },
   { id: 'm_branch1', title: '开出第 1 家连锁分店（全场×2）', reward: 150000, check: (s) => s.branches >= 1, progress: (s) => `${s.branches}/1` },
 ];
 
