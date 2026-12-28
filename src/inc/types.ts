@@ -26,6 +26,7 @@ export interface CustomerPreview {
   avatar: string;
   tierIdx: number;
   seriesId: SeriesId; // 该顾客指定要拆的系列
+  heat: number; // 热乎小费热度 0.5~1.0（排第2位不降温，后面排久了降温但不跑单）
 }
 
 export interface CustomerOrder {
@@ -45,7 +46,8 @@ export interface CustomerOrder {
   lastClearOpened: number; // 上次清台时的已拆袋数（防刷清台）
   pairs: number; // 本单已碰对数
   pairCash: number; // 本单累计配对提成（结单时统一入账）
-  tipBonus: number; // 隐藏款等给小费带来的加成倍率
+  tipBonus: number; // 隐藏款/三连等给小费带来的加成倍率
+  heatAtStart: number; // 开单时顾客的排队热乎度（决定热乎小费加成）
   wishHits: number; // 本单许愿命中次数
   clearHits: number; // 本单清台次数
   spInOrder: number;
@@ -66,6 +68,7 @@ export interface OrderSummary {
   showcaseBonus: number; // 镜头展示架高货服务费奖励（已包含在 total 内）
   showcaseCount: number; // 本单拆出的高货件数
   showcaseIds: string[]; // 本单高货 id（最多记录前 12 件用于发货小票合影）
+  critMult: number; // 金主打赏暴击倍率（未暴击为 1）
   total: number;
   bags: number;
   pairs: number;
@@ -98,6 +101,8 @@ export interface IncState {
   branches: number;
   seriesId: SeriesId;
   preferSeriesId: SeriesId | 'all'; // 'all' = 顾客从已解锁系列中随机点单；否则指定只接某系列顾客
+  managerLevel: number; // 主播等级（靠累计购买升级次数晋升，解锁新工坊项且全场收益加成）
+  totalUpgradesBought: number; // 累计购买升级次数（晋升主播的硬指标）
   unlocked: SeriesId[];
   toys: Record<string, ToyRecord>;
   decorOwned: string[];

@@ -8,8 +8,10 @@ import {
   createIncState, loadIncState, saveIncState, spawnBag, pairSlots, autoPairOnce, findPairOnBoard,
   buyUpgrade, upgradeQuote, UPGRADE_DEFS, UPGRADE_MAX_LV, levelOf, unlockSeries, canUnlockSeries, branchCost, buyBranch,
   applyOffline, checkMilestones, ensureCurrentOrder, tryFinishOrder, orderEstimatedTotal,
-  autoRate, pairerInterval, profitMult, totalIncomePerSec, shelfIncomePerSec, getShelfSlots,
+  autoRate, pairerInterval, totalIncomePerSec, shelfIncomePerSec, getShelfSlots,
   INC_MILESTONES, branchMult, BOARD_SLOTS, INC_SAVE_KEY, canPairItems, BOARD_LINES, orderShowcaseBonus,
+  autoBagsPerAction, mechanicalActionsPerTurn, armSmartStep, isUpgradeUnlocked, UPGRADE_UNLOCK_MANAGER_LV,
+  upgradeEffectInfo, checkManagerPromotions, managerMult, tickQueueHeat, managerProgressToNext, upgradeCountForNextManagerLevel,
 } from './inc/engine';
 import type { IncState, SpawnResult, UpgradeKey, PairResult } from './inc/types';
 import { liveSfx } from './live/sfx';
@@ -74,6 +76,7 @@ export function App() {
   const [viewers, setViewers] = useState(1680);
   const [bellFx, setBellFx] = useState<{ tick: number; showRing: boolean }>({ tick: 0, showRing: false });
   const [flyRare, setFlyRare] = useState<{ id: number; itemId: string; rarity: string }[]>([]);
+  const [upFlash, setUpFlash] = useState<{ key: string; id: number } | null>(null);
 
   const pushDanmaku = useCallback((text: string, gold = false) => {
     const id = Date.now() + Math.random();
@@ -185,6 +188,28 @@ export function App() {
     return res;
   }, [commit, playPairSuccess]);
 
+  const handleBuyUpgrade = useCallback((key: UpgradeKey, mode: 1 | 10 | 'max') => {
+    const s = sRef.current;
+    if (!buyUpgrade(s, key, mode)) return false;
+    liveSfx.upgrade();
+    const fid = Date.now() + Math.random();
+    setUpFlash({ key, id: fid });
+    window.setTimeout(() => setUpFlash((cur) => (cur && cur.id === fid ? null : cur)), 700);
+
+    const promos = checkManagerPromotions(s);
+    for (const p of promos) {
+      liveSfx.se();
+      const unlockText = p.unlockedNames.length > 0 ? ` · 解锁新升级【${p.unlockedNames.join('】【')}】` : '';
+      showBanner(`主播晋升 Lv.${p.level}！全场收益+50% · 礼金 +¥${fmtCN(p.gift)}${unlockText}`, 'green');
+      pushDanmaku(`🎙 主播升到 Lv.${p.level} 啦！全场收益暴涨！`, true);
+      setViewers((v) => v + 3000 * p.level);
+    }
+    checkMilestonesSafe(s);
+    saveIncState(s);
+    commit();
+    return true;
+  }, [commit, pushDanmaku, showBanner]);
+
   function checkMilestonesSafe(s: IncState) {
     const newly = checkMilestones(s);
     if (newly.length > 0) {
@@ -287,50 +312,71 @@ export function App() {
 
       // 弹窗打开时机器先歇口气，回来状态不乱
       if (!modalOpenRef.current && s.currentOrder) {
-        // 自动拆袋机：从本单 queue 拆袋上桌
+        // 自动拆袋机：每次动作按双管/三管质变拆多袋！
         if (s.autoLv > 0) {
           spawnAccRef.current += autoRate(s) * dt;
-          if (spawnAccRef.current >= 1) {
-            const n = Math.min(4, Math.floor(spawnAccRef.current));
-            spawnAccRef.current = Math.max(0, spawnAccRef.current - n);
-            let spawnedAny = false;
-            for (let i = 0; i < n; i++) {
+          let turns = 0;
+          while (spawnAccRef.current >= 1 && turns < 4) {
+            spawnAccRef.current -= 1;
+            turns++;
+            const perTurn = autoBagsPerAction(s);
+            let did = false;
+            for (let k = 0; k < perTurn; k++) {
               const res = spawnBag(s);
               if (res.placed) {
-                spawnedAny = true;
-                if (i === n - 1 || res.wishHit) handleSpawnVisual(res);
+                did = true;
+                if (k === perTurn - 1 || res.wishHit) handleSpawnVisual(res);
                 else setRecentOut((prev) => [res.id, ...prev].slice(0, 6));
-              } else spawnAccRef.current = 0;
+              } else if (res.onShowcase) {
+                did = true;
+                handleSpawnVisual(res);
+              } else break;
             }
-            if (spawnedAny) dirty = true;
+            if (!did) { spawnAccRef.current = 0; break; }
+            dirty = true;
           }
         }
 
-        // 配对机械手技能
+        // 配对机械手：智能碰对 + Lv.3 自动摆阵挪公仔 + Lv.5 双爪一次两步！
         if (s.pairerLv > 0) {
           pairAccRef.current += dt;
           const interval = pairerInterval(s);
           if (pairAccRef.current >= interval) {
             pairAccRef.current = 0;
-            const found = findPairOnBoard(s);
-            if (found) {
-              const res = autoPairOnce(s, comboRef.current);
-              if (res) {
-                playPairSuccess(res, true);
-                dirty = true;
+            const turns = mechanicalActionsPerTurn(s);
+            for (let t = 0; t < turns; t++) {
+              const step = armSmartStep(s, comboRef.current);
+              if (!step) break;
+              if (step.type === 'pair') {
+                playPairSuccess(step.res, true);
+              } else {
+                liveSfx.click();
+                pushFloat('🦾 机械手摆阵凑三连！', '#7c3aed', 50, 24, true);
+                pushDanmaku('🦾 哇机械手还会自己摆位置凑三连？！');
               }
+              dirty = true;
             }
           }
         }
       }
+
+      if (tickQueueHeat(s, dt)) dirty = true;
 
       if (comboRef.current > 0 && nowMs - lastPairAtRef.current > 5000) comboRef.current = 0;
 
       // 结单检测（本单拆完 + 桌上无对 + 缓冲结束）
       const sum = tryFinishOrder(s, nowMs);
       if (sum) {
-        liveSfx.bell(6, true);
-        window.setTimeout(() => liveSfx.coin(), 220);
+        if (sum.critMult > 1) {
+          liveSfx.se();
+          window.setTimeout(() => liveSfx.coin(), 200);
+          showBanner(`🔥 金主打赏暴击 ×${sum.critMult}！本单收入暴涨至 +¥${fmtCN(sum.total)}！`, 'gold');
+          pushDanmaku(`🔥 卧槽金主暴击 ×${sum.critMult}！老板大气！`, true);
+          setViewers((v) => v + 5000);
+        } else {
+          liveSfx.bell(6, true);
+          window.setTimeout(() => liveSfx.coin(), 220);
+        }
         setViewers((v) => v + Math.floor(300 + Math.random() * 1200));
         const doneLines = ['恭喜老板喜提包裹！', `这单带走 ${sum.bags} 只，太值了！`, '展示架清空，下一位快开！', '吸吸这单欧气！'];
         pushDanmaku(doneLines[Math.floor(Math.random() * doneLines.length)], true);
@@ -625,62 +671,103 @@ export function App() {
       {/* 三栏主体 */}
       <div className="relative z-10 flex min-h-0 flex-1 flex-col gap-3 overflow-hidden p-3 lg:flex-row">
 
-        {/* 左栏：升级工坊 */}
-        <aside className="sticker-panel flex w-full flex-col overflow-hidden rounded-3xl lg:w-[324px]">
-          <div className="flex items-center justify-between border-b-2 border-[#3b2a1e] bg-[#fff4cc] px-4 py-3">
+        {/* 左栏：升级工坊（顶部固定主播晋升卡 + 质变升级卡） */}
+        <aside className="sticker-panel flex w-full flex-col overflow-hidden rounded-3xl lg:w-[332px]">
+          <div className="flex items-center justify-between border-b-2 border-[#3b2a1e] bg-[#fff4cc] px-4 py-2.5">
             <h2 className="flex items-center gap-1.5 text-sm font-black"><Sparkles className="h-4 w-4 text-[#e8503a]" /> 升级工坊</h2>
             <div className="flex items-center gap-1 rounded-xl border-2 border-[#3b2a1e] bg-white p-0.5">
               {([1, 10, 'max'] as const).map((m) => (
-                <button key={String(m)} onClick={() => setBuyMode(m)} className={`rounded-lg px-2.5 py-1 text-[11px] font-black transition ${buyMode === m ? 'bg-[#e8503a] text-white' : 'text-[#7d6b58] hover:bg-[#f5ead5]'}`}>
+                <button key={String(m)} onClick={() => setBuyMode(m)} className={`rounded-lg px-2 py-0.5 text-[11px] font-black transition ${buyMode === m ? 'bg-[#e8503a] text-white' : 'text-[#7d6b58] hover:bg-[#f5ead5]'}`}>
                   {m === 'max' ? 'MAX' : `×${m}`}
                 </button>
               ))}
             </div>
           </div>
 
+          {/* 主播等级晋升卡 */}
+          <div className="border-b-2 border-[#3b2a1e] bg-[#ffeef5] px-3 py-2.5">
+            <div className="flex items-center justify-between text-xs font-black">
+              <span>主播等级 Lv.{s.managerLevel}</span>
+              <span className="rounded bg-[#e8503a] px-1.5 py-0.5 text-[10px] text-white">全场收益 +{Math.round((managerMult(s) - 1) * 100)}%</span>
+            </div>
+            {(() => {
+              const mp = managerProgressToNext(s);
+              const pct = Math.min(100, Math.max(0, (mp.cur / Math.max(1, mp.need)) * 100));
+              const nextLv = s.managerLevel + 1;
+              const nextUnlocks = UPGRADE_DEFS.filter((u) => UPGRADE_UNLOCK_MANAGER_LV[u.key] === nextLv).map((u) => u.name);
+              return (
+                <>
+                  <div className="mt-1.5 h-2.5 overflow-hidden rounded-full border border-[#3b2a1e] bg-white">
+                    <div className="h-full bg-gradient-to-r from-[#e8503a] to-[#ffb703] transition-all duration-300" style={{ width: `${pct}%` }} />
+                  </div>
+                  <div className="mt-1 text-[10px] font-black text-[#7d1d4d]">
+                    {s.managerLevel >= 15 ? '👑 已达最高主播等级' : `再买 ${mp.need - mp.cur} 级升级晋升 Lv.${nextLv}（${mp.cur}/${mp.need}）· 全场再+50%`}
+                  </div>
+                  {nextUnlocks.length > 0 && (
+                    <div className="mt-0.5 text-[10px] font-bold text-[#b83a2a]">🔓 晋升即解锁工坊：{nextUnlocks.join('、')} + 开播礼金！</div>
+                  )}
+                </>
+              );
+            })()}
+          </div>
+
           <div className="flex-1 space-y-2 overflow-y-auto p-2.5">
             {UPGRADE_DEFS.map((u) => {
               const lv = levelOf(s, u.key);
+              const unlocked = isUpgradeUnlocked(s, u.key);
               const quote = upgradeQuote(s, u.key, buyMode);
               const maxed = Boolean(quote.maxed) || lv >= UPGRADE_MAX_LV[u.key];
-              const canBuy = quote.count > 0 && !maxed;
-              let effectLine = '';
-              if (u.key === 'pairer') effectLine = lv === 0 ? '解锁后自动帮你碰同色公仔！' : `每 ${pairerInterval(s).toFixed(2)} 秒自动碰 1 对`;
-              else if (u.key === 'auto') effectLine = lv === 0 ? '自动拆当前订单的袋放上桌' : `每 ${(1 / autoRate(s)).toFixed(1)} 秒自动拆 1 袋上桌`;
-              else if (u.key === 'profit') effectLine = `订单底金/提成/小费 +${Math.round(s.profitLv * 8)}%`;
-              else if (u.key === 'order') effectLine = lv === 0 ? '提升 17/30/45 袋大套餐占比' : `大套餐出现率提升 Lv.${lv}`;
-              else if (u.key === 'shelfEff') effectLine = `展柜每秒租金加成 +${Math.round(s.shelfEffLv * 10)}%`;
-              else effectLine = `隐藏款与精品品相概率提升 Lv.${lv}`;
+              const canBuy = unlocked && quote.count > 0 && !maxed;
+              const info = upgradeEffectInfo(s, u.key);
+              const flashThis = upFlash && upFlash.key === u.key;
+              const reqMg = UPGRADE_UNLOCK_MANAGER_LV[u.key];
 
-              const highlight = (u.key === 'pairer' && lv === 0 && s.ordersDone >= 1) || (u.key === 'auto' && lv === 0 && s.pairerLv >= 1);
+              if (!unlocked) {
+                return (
+                  <div key={u.key} className="rounded-2xl border-2 border-dashed border-[#9c8b78] bg-[#f1ebdf] p-2 opacity-90">
+                    <div className="flex items-center gap-2.5">
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#e5dccb] text-xl">★</div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-black text-[#6b5b4b]">{u.name}</span>
+                          <span className="rounded bg-[#e8503a] px-1.5 py-0.5 text-[9px] font-black text-white">主播 Lv.{reqMg} 解锁</span>
+                        </div>
+                        <div className="mt-0.5 text-[10px] font-bold text-[#7d6b58]">晋升主播 Lv.{reqMg} 即可解锁此系统！</div>
+                      </div>
+                    </div>
+                    <button disabled className="sticker-btn mt-1.5 w-full rounded-xl py-1 text-xs font-black">🔒 先把机器升级冲主播等级</button>
+                  </div>
+                );
+              }
 
               return (
-                <div key={u.key} className={`rounded-2xl border-2 border-[#3b2a1e] bg-[#fffdf8] p-2 shadow-[3px_3px_0_#3b2a1e] ${highlight ? 'bg-[#fff6da] ring-2 ring-[#ffd84d]' : ''}`}>
-                  <div className="flex items-start gap-2.5">
+                <motion.div
+                  key={u.key}
+                  animate={flashThis ? { scale: [1, 1.05, 1], rotate: [0, -1, 1, 0] } : {}}
+                  transition={{ duration: 0.35 }}
+                  className={`rounded-2xl border-2 border-[#3b2a1e] bg-[#fffdf8] p-2 shadow-[3px_3px_0_#3b2a1e] ${info.highlight ? 'bg-[#fff6da] ring-2 ring-[#ffd84d]' : ''}`}
+                >
+                  <div className="flex items-start gap-2">
                     <div className="sticker-tag flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#fff4cc] text-xl">{u.icon}</div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-1">
                         <span className="text-xs font-black">{u.name}</span>
                         <span className="rounded border border-[#3b2a1e] bg-[#efe4cf] px-1.5 text-[10px] font-black">Lv.{lv}</span>
                       </div>
-                      {u.badge && <span className="mt-0.5 inline-block rounded bg-[#e8503a] px-1.5 text-[9px] font-black text-white">{u.badge}</span>}
-                      <div className="mt-0.5 text-[10px] font-bold text-[#7d6b58]">{effectLine}</div>
+                      <div className="mt-0.5 text-[10px] font-bold leading-tight text-[#5b4329]">{info.effect}</div>
                     </div>
+                  </div>
+                  <div className={`mt-1.5 rounded-lg border px-1.5 py-0.5 text-[10px] font-black leading-tight ${info.highlight ? 'border-[#d97706] bg-[#ffe48a] text-[#7c4a03]' : 'border-[#c8b69b] bg-[#f5efe3] text-[#6b5b4b]'}`}>
+                    {info.nextUnlockText}
                   </div>
                   <button
                     disabled={!canBuy}
-                    onClick={() => {
-                      if (buyUpgrade(sRef.current, u.key, buyMode)) {
-                        liveSfx.upgrade();
-                        saveIncState(sRef.current);
-                        commit();
-                      }
-                    }}
+                    onClick={() => handleBuyUpgrade(u.key, buyMode)}
                     className={`mt-1.5 w-full rounded-xl py-1 text-xs font-black ${canBuy || maxed ? 'sticker-btn-mint' : 'sticker-btn'}`}
                   >
-                    {maxed ? '✓ 已满级 MAX' : `${u.key === 'pairer' || u.key === 'auto' ? (lv === 0 ? (u.key === 'pairer' ? '解锁技能 · ' : '购置 · ') : '') : ''}${quote.count > 1 ? `买${quote.count}级 · ` : ''}¥${fmtCN(quote.cost)}`}
+                    {maxed ? '✓ 已满级 MAX' : (lv === 0 && (u.key === 'pairer' || u.key === 'auto')) ? `${u.key === 'pairer' ? '购置解锁' : '购置机器'} · ¥${fmtCN(quote.cost)}` : `${quote.count > 1 ? `连升${quote.count}级` : '升级'} · ¥${fmtCN(quote.cost)}`}
                   </button>
-                </div>
+                </motion.div>
               );
             })}
 
@@ -784,10 +871,10 @@ export function App() {
                   </div>
 
                   <div className="mt-1 flex items-center gap-1.5 overflow-hidden whitespace-nowrap border-t border-dashed border-[#d8c7ad] pt-1 text-[10px] font-bold text-[#7d6b58]">
-                    <span className="font-black text-[#5b4329]">⏳ 排队顾客：</span>
+                    <span className="font-black text-[#5b4329]" title="🔥 热度高的小费高！升级机器加快做单，排队顾客就不会凉～">⏳ 排队(火苗=热乎小费)：</span>
                     {s.nextQueue.map((p, i) => (
                       <span key={`${p.name}-${i}`} className="rounded-lg border border-[#d8c7ad] bg-[#faf3e6] px-2 py-0 text-[#5b4329]">
-                        {i + 1}.{p.avatar}（{INC_SERIES_MAP[(p.seriesId || 'forest')].short}·拍1拆{[6, 8, 17, 30, 45][p.tierIdx]}）
+                        {p.heat >= 0.82 ? '🔥' : p.heat >= 0.65 ? '♨️' : '❄️'}{i + 1}.{p.avatar}（{INC_SERIES_MAP[(p.seriesId || 'forest')].short}·拍1拆{[6, 8, 17, 30, 45][p.tierIdx]}）
                       </span>
                     ))}
                   </div>
@@ -826,6 +913,7 @@ export function App() {
                       </div>
                       <div className="text-right">
                         <div className="tabular text-2xl font-black text-[#1d5c43]">+¥{fmtCN(summary.total)}</div>
+                        {(summary.critMult || 1) > 1 && <div className="inline-block rounded bg-[#e8503a] px-1.5 text-[10px] font-black text-white">🔥 金主暴击 ×{summary.critMult}！</div>}
                         <div className="text-[10px] font-black text-[#2b8a67]">镜头展示架已清空 · 下一位马上来</div>
                       </div>
                       <motion.div
@@ -945,14 +1033,14 @@ export function App() {
                   {/* 自动机/机械手状态小徽章（点击快捷购买升级） */}
                   <div className="flex w-full items-center justify-center gap-1">
                     <button
-                      onClick={() => { if (buyUpgrade(sRef.current, 'auto', 1)) { liveSfx.upgrade(); saveIncState(sRef.current); commit(); } }}
+                      onClick={() => handleBuyUpgrade('auto', 1)}
                       title={`自动拆袋机 Lv.${s.autoLv}（点击购买/升级）`}
                       className={`sticker-tag flex items-center gap-0.5 rounded-md px-1 py-0.5 text-[9px] font-black ${s.autoLv > 0 ? 'bg-[#bfead7]' : 'bg-[#efe7da] opacity-75'}`}
                     >
                       🤖{s.autoLv}
                     </button>
                     <button
-                      onClick={() => { if (buyUpgrade(sRef.current, 'pairer', 1)) { liveSfx.upgrade(); saveIncState(sRef.current); commit(); } }}
+                      onClick={() => handleBuyUpgrade('pairer', 1)}
                       title={`配对机械手 Lv.${s.pairerLv}（点击购买/升级）`}
                       className={`sticker-tag flex items-center gap-0.5 rounded-md px-1 py-0.5 text-[9px] font-black ${s.pairerLv > 0 ? 'bg-[#ffd84d]' : 'bg-[#efe7da] opacity-75'}`}
                     >
@@ -1047,6 +1135,7 @@ export function App() {
                           {b && (
                             <motion.div
                               key={b.uid}
+                              layout
                               initial={{ scale: 0.35, y: -20, opacity: 0 }}
                               animate={isDraggingThis ? { scale: 0.92, opacity: 0.3 } : { scale: 1, y: 0, opacity: 1 }}
                               transition={{ type: 'spring', stiffness: 420, damping: 24 }}

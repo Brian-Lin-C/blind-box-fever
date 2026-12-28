@@ -29,6 +29,8 @@ export function createIncState(): IncState {
     branches: 0,
     seriesId: 'forest',
     preferSeriesId: 'all',
+    managerLevel: 1,
+    totalUpgradesBought: 0,
     unlocked: ['forest'],
     toys: {},
     decorOwned: [],
@@ -81,8 +83,10 @@ export function loadIncState(): IncState {
       stats: { ...init.stats, ...(p.stats || {}) },
       orderLv: typeof p.orderLv === 'number' ? p.orderLv : 0,
       preferSeriesId: (p.preferSeriesId && (p.preferSeriesId === 'all' || (Array.isArray(p.unlocked) && p.unlocked.includes(p.preferSeriesId)))) ? p.preferSeriesId : 'all',
+      managerLevel: typeof p.managerLevel === 'number' && p.managerLevel >= 1 ? p.managerLevel : 1,
+      totalUpgradesBought: typeof p.totalUpgradesBought === 'number' ? p.totalUpgradesBought : 0,
       ordersDone: typeof p.ordersDone === 'number' ? p.ordersDone : 0,
-      nextQueue: Array.isArray(p.nextQueue) ? p.nextQueue.map((q) => ({ ...q, seriesId: q.seriesId || p.seriesId || 'forest' })) : [],
+      nextQueue: Array.isArray(p.nextQueue) ? p.nextQueue.map((q) => ({ ...q, seriesId: q.seriesId || p.seriesId || 'forest', heat: typeof q.heat === 'number' ? q.heat : 1 })) : [],
       currentOrder: !isLegacy && p.currentOrder ? p.currentOrder : null,
       board: Array.isArray(p.board) && p.board.length === BOARD_SLOTS ? p.board.map((b, i) => (b ? { ...b, slot: i } : null)) : Array(BOARD_SLOTS).fill(null),
       showcase: Array.isArray(p.showcase) ? p.showcase : [],
@@ -106,13 +110,19 @@ export function saveIncState(s: IncState): void {
 export function branchMult(s: IncState): number { return Math.pow(2, s.branches); }
 // 自动拆袋速度：Lv1 0.6袋/秒，每级 +0.055，上限 1.6袋/秒（最快 0.625s 一袋，看清每只公仔）
 // 自动拆袋速度：Lv1 0.5袋/秒（2.0秒一袋，配合碰对加拆节奏看得清），每级 +0.022，硬上限 0.9袋/秒
-export function autoRate(s: IncState): number { return s.autoLv === 0 ? 0 : Math.min(0.9, 0.5 + (s.autoLv - 1) * 0.022); }
+// 自动拆袋动作频率（次/秒）：Lv1 0.6次/秒，每级+0.035，上限1.4次/秒；配合双管/三管一次拆多袋！
+export function autoRate(s: IncState): number { return s.autoLv === 0 ? 0 : Math.min(1.4, 0.6 + (s.autoLv - 1) * 0.035); }
+// 质变节点：自动拆袋机 Lv.3 双管一次拆2袋、Lv.6 三管一次拆3袋！
+export function autoBagsPerAction(s: IncState): number { return s.autoLv >= 6 ? 3 : s.autoLv >= 3 ? 2 : 1; }
+// 机械手质变节点：Lv.5 起双爪每次动作处理2步！
+export function mechanicalActionsPerTurn(s: IncState): number { return s.pairerLv >= 5 ? 2 : 1; }
 // 机械手碰对间隔：Lv1 2.0s/对，每级 x0.95，下限 0.4s
 // 机械手碰对间隔：Lv1 2.6s/对（悠闲有节奏），每级 x0.95，下限 0.85s（最快也不到 1 秒一对）
-export function pairerInterval(s: IncState): number { return s.pairerLv === 0 ? Infinity : Math.max(0.85, 2.6 * Math.pow(0.95, s.pairerLv - 1)); }
+export function pairerInterval(s: IncState): number { return s.pairerLv === 0 ? Infinity : Math.max(0.8, 2.2 * Math.pow(0.95, s.pairerLv - 1)); }
 // 订单收入倍率（底金、配对提成、小费、散件折算共享）
-export function profitMult(s: IncState): number { return (1 + s.profitLv * 0.08) * branchMult(s); }
-export function shelfEffMult(s: IncState): number { return (1 + s.shelfEffLv * 0.1 + decorFameSum(s) * 0.002) * branchMult(s); }
+export function managerMult(s: IncState): number { return 1 + (s.managerLevel - 1) * 0.5; } // 主播每级全场收益+50%
+export function profitMult(s: IncState): number { return (1 + s.profitLv * 0.12) * branchMult(s) * managerMult(s); }
+export function shelfEffMult(s: IncState): number { return (1 + s.shelfEffLv * 0.15 + decorFameSum(s) * 0.002) * branchMult(s) * managerMult(s); }
 export function slotCount(_s: IncState): number { return 12; } // 展柜展示位固定 12 格
 
 // ================= 展柜收租 =================
@@ -153,12 +163,17 @@ export function shelfIncomePerSec(s: IncState): number {
 
 // ================= 顾客排单与订单 =================
 function tierWeights(orderLv: number): number[] {
+  // 「大单来袭」硬节点：Lv0 只有小单(6/8袋)；Lv1 解锁17袋；Lv2 淘汰6袋小穷单；Lv4 解锁30袋；Lv6 解锁45袋端箱！
+  if (orderLv <= 0) return [35, 65, 0, 0, 0];
+  if (orderLv === 1) return [28, 55, 17, 0, 0];
+  if (orderLv === 2) return [0, 56, 44, 0, 0];
+  if (orderLv === 3) return [0, 44, 56, 0, 0];
   return [
-    Math.max(10, 50 - orderLv * 3.5),
-    42,
-    8 + orderLv * 2.2,
-    orderLv >= 2 ? (orderLv - 1) * 1.4 : 0,
-    orderLv >= 5 ? (orderLv - 4) * 0.9 : 0,
+    0,
+    Math.max(12, 42 - (orderLv - 3) * 5),
+    Math.max(24, 50 - (orderLv - 3) * 3),
+    Math.min(34, 18 + (orderLv - 4) * 4),
+    orderLv >= 6 ? Math.min(28, 8 + (orderLv - 6) * 5) : 0,
   ];
 }
 
@@ -171,7 +186,7 @@ export function generatePreview(s: IncState): CustomerPreview {
   const pool = CUSTOMER_POOL.filter((c) => !usedNames.has(c.name));
   const c = (pool.length > 0 ? pool : CUSTOMER_POOL)[Math.floor(Math.random() * (pool.length > 0 ? pool.length : CUSTOMER_POOL.length))];
   const seriesId = pickSeriesForCustomer(s);
-  return { name: c.name, avatar: c.avatar, tierIdx, seriesId };
+  return { name: c.name, avatar: c.avatar, tierIdx, seriesId, heat: 1 };
 }
 
 /** 顾客点哪个系列：优先玩家手动指定（非'all'时），否则在已解锁系列中随机挑选 */
@@ -212,6 +227,7 @@ export function makeOrderFromPreview(s: IncState, prev: CustomerPreview, forceWi
     pairs: 0,
     pairCash: 0,
     tipBonus: 0,
+    heatAtStart: typeof prev.heat === 'number' ? prev.heat : 1,
     wishHits: 0,
     clearHits: 0,
     spInOrder: 0,
@@ -232,13 +248,62 @@ export function ensureCurrentOrder(s: IncState, now = Date.now(), forceFirstTier
   s.currentOrder = makeOrderFromPreview(s, prev, s.ordersDone === 0 && prev.tierIdx === 1 ? 0 : undefined);
 }
 
+// 每 tick（dt 秒）让排队靠后的顾客热度缓慢下降（第1位即将做的顾客不降温，最低50%保底，绝不跑单！）
+export function tickQueueHeat(s: IncState, dt: number): boolean {
+  let changed = false;
+  for (let i = 0; i < s.nextQueue.length; i++) {
+    if (i === 0) continue; // 下一个就轮到做的顾客保持热乎
+    const q = s.nextQueue[i];
+    const cur = typeof q.heat === 'number' ? q.heat : 1;
+    if (cur > 0.5) {
+      q.heat = Math.max(0.5, cur - dt * 0.0055); // 约90秒从100%降到50%，温和不急迫
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+// 主播晋升规则：累计购买升级次数达到门槛即晋升下一级！
+export function upgradeCountForNextManagerLevel(managerLevel: number): number {
+  const table: Record<number, number> = { 1: 4, 2: 11, 3: 20, 4: 32, 5: 46, 6: 64 };
+  return table[managerLevel] ?? (64 + (managerLevel - 6) * 22);
+}
+export function managerProgressToNext(s: IncState): { cur: number; need: number; totalNeed: number } {
+  const totalNeed = upgradeCountForNextManagerLevel(s.managerLevel);
+  const prevNeed = s.managerLevel <= 1 ? 0 : upgradeCountForNextManagerLevel(s.managerLevel - 1);
+  return { cur: s.totalUpgradesBought - prevNeed, need: totalNeed - prevNeed, totalNeed };
+}
+export function promotionCashGift(s: IncState, nextManagerLevel: number): number {
+  const pMax = Math.max(...s.unlocked.map((id) => INC_SERIES_MAP[id]?.packPrice || 10));
+  return Math.round(pMax * (10 + nextManagerLevel * 6));
+}
+/** 检查并执行主播晋升（购买升级后或主循环调用），返回晋升事件列表 */
+export function checkManagerPromotions(s: IncState): { level: number; gift: number; unlockedNames: string[] }[] {
+  const out: { level: number; gift: number; unlockedNames: string[] }[] = [];
+  for (let guard = 0; guard < 20; guard++) {
+    if (s.managerLevel >= 15) break;
+    const needTotal = upgradeCountForNextManagerLevel(s.managerLevel);
+    if (s.totalUpgradesBought < needTotal) break;
+    const nextLv = s.managerLevel + 1;
+    const gift = promotionCashGift(s, nextLv);
+    const beforeDefs = new Set(UPGRADE_DEFS.filter((u) => UPGRADE_UNLOCK_MANAGER_LV[u.key] <= s.managerLevel).map((u) => u.name));
+    s.managerLevel = nextLv;
+    s.cash += gift;
+    s.totalEarned += gift;
+    const afterNew = UPGRADE_DEFS.filter((u) => UPGRADE_UNLOCK_MANAGER_LV[u.key] === nextLv).map((u) => u.name).filter((n) => !beforeDefs.has(n));
+    out.push({ level: nextLv, gift, unlockedNames: afterNew });
+  }
+  return out;
+}
+
 export function orderBaseFee(s: IncState, o: CustomerOrder): number {
   const tier = ORDER_TIERS[o.tierIdx] || ORDER_TIERS[1];
   return o.packPrice * o.baseBags * tier.feeMult * 0.52 * profitMult(s);
 }
 export function orderTip(s: IncState, o: CustomerOrder): number {
   const base = orderBaseFee(s, o);
-  const rate = 0.25 + 0.025 * o.pairs + 0.012 * (o.bonusCap - o.bonusLeft) + o.tierIdx * 0.12 + o.tipBonus;
+  const heatBonus = Math.max(0, ((typeof o.heatAtStart === 'number' ? o.heatAtStart : 1) - 0.5)) * 0.8; // 热乎100%时小费额外+40%！
+  const rate = 0.25 + 0.025 * o.pairs + 0.012 * (o.bonusCap - o.bonusLeft) + o.tierIdx * 0.12 + heatBonus + o.tipBonus;
   return base * rate;
 }
 export function isShowcaseRarity(rarity: string): boolean {
@@ -281,14 +346,18 @@ export function tryFinishOrder(s: IncState, now = Date.now()): OrderSummary | nu
   const tip = orderTip(s, o);
   const leftover = orderLeftoverValue(s, o, bc);
   const showcaseBonus = orderShowcaseBonus(s, o);
-  const total = baseFee + pairCash + tip + leftover + showcaseBonus;
+  const preCrit = baseFee + pairCash + tip + leftover + showcaseBonus;
+  const { rate: critRate, mult: critMultVal } = critInfo(s);
+  const isCrit = critRate > 0 && Math.random() < critRate;
+  const critMult = isCrit ? critMultVal : 1;
+  const total = preCrit * critMult;
 
   s.cash += total;
   s.totalEarned += total;
   s.ordersDone++;
   s.lastOrderSummary = {
     customerName: o.customerName, avatar: o.avatar, packLabel: o.packLabel,
-    baseFee, pairCash, tip, leftover, showcaseBonus,
+    baseFee, pairCash, tip, leftover, showcaseBonus, critMult,
     showcaseCount: (o.rareRarities || []).length, showcaseIds: (o.rareIds || []).slice(0, 12), total,
     bags: o.opened, pairs: o.pairs, wishHits: o.wishHits, clearHits: o.clearHits,
   };
@@ -315,24 +384,31 @@ export function estimatePairPerSec(s: IncState): number {
   const estTip = avgFee * (0.25 + 0.025 * estPairs + 0.012 * (estBags - avgBase) + 0.15 + 0.04);
   const estOrderTotal = avgFee + estPairs * P * 0.92 * profitMult(s) + estTip + P * 0.5 * profitMult(s);
   // 拆袋与机械手并行工作，瓶颈取较慢者
-  const workTime = Math.max(estBags / autoRate(s), estPairs * pairerInterval(s));
+  const workTime = Math.max(estBags / (autoRate(s) * autoBagsPerAction(s)), estPairs * pairerInterval(s) / mechanicalActionsPerTurn(s));
   const cycle = workTime + ORDER_REST_MS / 1000 + SETTLE_BUFFER_MS / 1000;
   return estOrderTotal / cycle;
 }
 export function bagIncomePerSec(s: IncState): number { return estimatePairPerSec(s); }
 export function totalIncomePerSec(s: IncState): number { return estimatePairPerSec(s) + shelfIncomePerSec(s); }
 
-// ================= 升级商店 =================
+// ================= 升级商店（质变节点 + 主播晋升解锁新系统） =================
 export const UPGRADE_DEFS: { key: UpgradeKey; name: string; icon: string; badge?: string }[] = [
-  { key: 'pairer', name: '配对机械手', icon: '🧲', badge: '自动碰对' },
-  { key: 'auto', name: '自动拆袋机', icon: '🤖', badge: '解放双手' },
-  { key: 'profit', name: '议价与小费', icon: '💰' },
-  { key: 'order', name: '套餐拉客', icon: '📢' },
-  { key: 'shelfEff', name: '展柜装修', icon: '🖼️' },
+  { key: 'pairer', name: '配对机械手', icon: '🦾', badge: '核心' },
+  { key: 'auto', name: '自动拆袋机', icon: '🤖', badge: '核心' },
+  { key: 'order', name: '大单来袭', icon: '📢', badge: '淘汰小单' },
+  { key: 'profit', name: '金主打赏', icon: '💰', badge: '暴击翻倍' },
   { key: 'luck', name: '欧气品控', icon: '🍀' },
+  { key: 'shelfEff', name: '展柜装修', icon: '🖼️' },
 ];
 
-export const UPGRADE_MAX_LV: Record<UpgradeKey, number> = { pairer: 20, auto: 22, profit: 30, order: 10, shelfEff: 50, luck: 30 };
+export const UPGRADE_UNLOCK_MANAGER_LV: Record<UpgradeKey, number> = {
+  pairer: 1, auto: 1, order: 2, profit: 2, luck: 3, shelfEff: 3,
+};
+export function isUpgradeUnlocked(s: IncState, key: UpgradeKey): boolean {
+  return s.managerLevel >= UPGRADE_UNLOCK_MANAGER_LV[key];
+}
+
+export const UPGRADE_MAX_LV: Record<UpgradeKey, number> = { pairer: 16, auto: 16, profit: 24, order: 10, shelfEff: 40, luck: 30 };
 
 export function levelOf(s: IncState, key: UpgradeKey): number {
   if (key === 'auto') return s.autoLv;
@@ -343,15 +419,58 @@ export function levelOf(s: IncState, key: UpgradeKey): number {
   return s.luckLv;
 }
 function singleCost(_s: IncState, key: UpgradeKey, lv: number): number {
-  if (key === 'pairer') return lv === 0 ? 260 : Math.round(260 * Math.pow(1.4, lv));
-  if (key === 'auto') return lv === 0 ? 1500 : Math.round(1500 * Math.pow(1.36, lv));
-  if (key === 'profit') return Math.round(320 * Math.pow(1.35, lv));
-  if (key === 'order') return Math.round(400 * Math.pow(1.6, lv));
-  if (key === 'shelfEff') return Math.round(300 * Math.pow(1.28, lv));
-  return Math.round(300 * Math.pow(1.32, lv));
+  if (key === 'pairer') return lv === 0 ? 160 : Math.round(160 * Math.pow(1.32, lv));
+  if (key === 'auto') return lv === 0 ? 320 : Math.round(320 * Math.pow(1.3, lv));
+  if (key === 'order') return Math.round(300 * Math.pow(1.45, lv));
+  if (key === 'profit') return Math.round(260 * Math.pow(1.28, lv));
+  if (key === 'shelfEff') return Math.round(240 * Math.pow(1.24, lv));
+  return Math.round(280 * Math.pow(1.3, lv));
 }
 
-export function upgradeQuote(s: IncState, key: UpgradeKey, mode: 1 | 10 | 'max'): { count: number; cost: number; maxed?: boolean } {
+export function critInfo(s: IncState): { rate: number; mult: number } {
+  if (s.profitLv <= 0) return { rate: 0, mult: 1 };
+  const rate = Math.min(0.6, 0.1 + (s.profitLv - 1) * 0.025);
+  const mult = s.profitLv >= 10 ? 3 : s.profitLv >= 4 ? 2 : 1.5;
+  return { rate, mult };
+}
+
+/** 每个升级的说明文案与「下一质变节点」提示（写给玩家一眼看懂，制造非升不可的目标感） */
+export function upgradeEffectInfo(s: IncState, key: UpgradeKey): { effect: string; nextUnlockText: string; highlight: boolean } {
+  const lv = levelOf(s, key);
+  if (key === 'auto') {
+    const eff = lv === 0 ? '解锁后自动拆袋（每次 1 袋）' : `自动拆袋：每 ${(1 / autoRate(s)).toFixed(1)} 秒动作一次 × 每次 ${autoBagsPerAction(s)} 袋`;
+    if (lv < 3) return { effect: eff, nextUnlockText: `🎯 Lv.3 双管拆袋：一次拆 2 袋（还差 ${3 - lv} 级）`, highlight: true };
+    if (lv < 6) return { effect: eff, nextUnlockText: `🎯 Lv.6 三管狂拆：一次拆 3 袋（还差 ${6 - lv} 级）`, highlight: true };
+    return { effect: eff, nextUnlockText: '⚡ 已解锁三管狂拆！继续升级提速', highlight: false };
+  }
+  if (key === 'pairer') {
+    const eff = lv === 0 ? '解锁后自动帮你碰同色加袋' : `每 ${pairerInterval(s).toFixed(2)} 秒动作（每次处理 ${mechanicalActionsPerTurn(s)} 步）`;
+    if (lv < 3) return { effect: eff, nextUnlockText: `🎯 Lv.3 智能摆阵：自动挪公仔凑三连！（还差 ${3 - lv} 级）`, highlight: true };
+    if (lv < 5) return { effect: eff, nextUnlockText: `🎯 Lv.5 双爪齐碰：一次动作连碰两步（还差 ${5 - lv} 级）`, highlight: true };
+    return { effect: eff, nextUnlockText: '⚡ 智能摆阵+双爪已解锁！继续提速', highlight: false };
+  }
+  if (key === 'order') {
+    const eff = lv === 0 ? '当前只有 6/8 袋小套餐' : lv === 1 ? '已解锁 17 袋套餐' : lv < 4 ? '已淘汰 6 袋小穷单！最低 8 袋起' : lv < 6 ? '已解锁 30 袋豪横大单！' : '已解锁 45 袋端箱帝王单！';
+    const nxt = lv < 1 ? '🎯 Lv.1 解锁 17 袋加量套餐（升 1 级！）' : lv < 2 ? '🎯 Lv.2 淘汰 6 袋小穷单！（升 1 级）' : lv < 4 ? `🎯 Lv.4 解锁 30 袋豪单（还差 ${4 - lv} 级）` : lv < 6 ? `🎯 Lv.6 解锁 45 袋帝王单（还差 ${6 - lv} 级）` : '⚡ 大单结构已拉满，高单占比提升中';
+    return { effect: eff, nextUnlockText: nxt, highlight: lv < 2 };
+  }
+  if (key === 'profit') {
+    const { rate, mult } = critInfo(s);
+    const eff = lv === 0 ? '基础收入加成（金主暂未打赏）' : `收入+${lv * 12}% · 结单 ${Math.round(rate * 100)}% 概率暴击 ×${mult}`;
+    const nxt = lv < 4 ? `🎯 Lv.4 暴击倍率升至 ×2（还差 ${4 - lv} 级）` : lv < 10 ? `🎯 Lv.10 暴击倍率升至 ×3（还差 ${10 - lv} 级）` : '⚡ 三倍暴击已解锁！继续提暴击率';
+    return { effect: eff, nextUnlockText: nxt, highlight: lv < 4 };
+  }
+  if (key === 'luck') {
+    const eff = `隐藏款与 SR 高货概率提升 Lv.${lv}`;
+    const nxt = lv < 3 ? `🎯 Lv.3 每单保底至少 1 件高货上展示架！（还差 ${3 - lv} 级）` : '✅ 已解锁每单保底高货上展示架';
+    return { effect: eff, nextUnlockText: nxt, highlight: lv < 3 };
+  }
+  const eff = `展柜租金 +${Math.round(s.shelfEffLv * 15)}%（永久收租）`;
+  return { effect: eff, nextUnlockText: '持续升级放大私藏展柜收益', highlight: false };
+}
+
+export function upgradeQuote(s: IncState, key: UpgradeKey, mode: 1 | 10 | 'max'): { count: number; cost: number; maxed?: boolean; locked?: boolean } {
+  if (!isUpgradeUnlocked(s, key)) return { count: 0, cost: singleCost(s, key, levelOf(s, key)), locked: true };
   const lv = levelOf(s, key);
   const maxLv = UPGRADE_MAX_LV[key];
   if (lv >= maxLv) return { count: 0, cost: 0, maxed: true };
@@ -373,8 +492,9 @@ export function upgradeQuote(s: IncState, key: UpgradeKey, mode: 1 | 10 | 'max')
 
 export function buyUpgrade(s: IncState, key: UpgradeKey, mode: 1 | 10 | 'max'): boolean {
   const q = upgradeQuote(s, key, mode);
-  if (q.count <= 0 || s.cash < q.cost) return false;
+  if (q.locked || q.count <= 0 || s.cash < q.cost) return false;
   s.cash -= q.cost;
+  s.totalUpgradesBought += q.count; // 累计升级次数：主播晋升的硬通货！
   for (let i = 0; i < q.count; i++) {
     if (key === 'auto') s.autoLv++;
     else if (key === 'pairer') s.pairerLv++;
@@ -479,7 +599,15 @@ export function spawnBag(s: IncState, forceColor?: number): SpawnResult {
     }
   }
 
-  const t = rollToy(s, o.seriesId); // 按顾客点单的系列出货！
+  let t = rollToy(s, o.seriesId); // 按顾客点单的系列出货！
+  // 欧气品控 Lv.3 质变：每单保底至少 1 件高货摆上展示架（前 4 袋没出高货第 5 袋必补 SR）！
+  if (s.luckLv >= 3 && o.rareRarities.length === 0 && o.opened >= 5 && t.rarity !== 'SP' && t.rarity !== 'SE' && t.rarity !== 'SR' && t.rarity !== 'M') {
+    const srPool = (Object.values(TOY_MAP) as { id: string; name: string; series: SeriesId; rarity: string }[]).filter((x) => x.series === o.seriesId && x.rarity === 'SR');
+    if (srPool.length > 0) {
+      const pick = srPool[Math.floor(Math.random() * srPool.length)];
+      t = { id: pick.id, name: pick.name, isMeme: false, rarity: 'SR', qIdx: 2 };
+    }
+  }
   const rec = s.toys[t.id] || (s.toys[t.id] = { copies: 0, star: 1, shards: 0, bestQ: t.qIdx });
   rec.copies++;
   if (!t.isMeme && t.qIdx > rec.bestQ) rec.bestQ = t.qIdx;
@@ -679,20 +807,72 @@ export function autoPairOnce(s: IncState, combo = 0): PairResult | null {
   return pairSlots(s, found[0], found[1], combo);
 }
 
+/** 机械手单步智能动作：有对可碰优先碰（三连>同款>同色）；无对可碰且机械手 Lv.3+ 时自动「摆阵」挪同色公仔到听牌空位凑三连！ */
+export function armSmartStep(s: IncState, combo = 0): { type: 'pair'; res: PairResult } | { type: 'move'; fromSlot: number; toSlot: number } | null {
+  // 1) 桌面上已有成型三连：优先碰三连大满贯！
+  const triples = findTripleLines(s);
+  if (triples.length > 0) {
+    const r = pairSlots(s, triples[0][0], triples[0][1], combo);
+    if (r.ok) return { type: 'pair', res: r };
+  }
 
-// ================= 经营目标链（兼做新手引导） =================
+  // 2) Lv.3+ 智能摆阵：宁可先忍住不碰普通对子，把第 3 只同色挪到听牌空位凑三连大满贯！
+  if (s.pairerLv >= 3) {
+    for (const line of BOARD_LINES) {
+      const items = line.map((sl) => s.board[sl]);
+      const emptyIdx = items.findIndex((x) => !x);
+      if (emptyIdx < 0) continue;
+      const others = items.filter(Boolean) as NonNullable<typeof items[number]>[];
+      if (others.length !== 2 || others[0].color !== others[1].color) continue;
+      const needColor = others[0].color;
+      const targetSlot = line[emptyIdx];
+      for (let fromSlot = 0; fromSlot < BOARD_SLOTS; fromSlot++) {
+        if (line.includes(fromSlot)) continue;
+        const cand = s.board[fromSlot];
+        if (cand && cand.color === needColor) {
+          const o = s.currentOrder;
+          s.board[targetSlot] = { ...cand, slot: targetSlot };
+          s.board[fromSlot] = null;
+          if (o) o.lastActionAt = Date.now();
+          return { type: 'move', fromSlot, toSlot: targetSlot };
+        }
+      }
+    }
+  }
+
+  // 3) 无三连可碰/可摆：按普通优先级碰（同色同款 1.8x > 普通同色）
+  const firstByColorId: Record<string, number> = {};
+  const firstByColor: Record<number, number> = {};
+  for (let i = 0; i < BOARD_SLOTS; i++) {
+    const b = s.board[i];
+    if (!b) continue;
+    const key = `${b.color}:${b.id}`;
+    if (firstByColorId[key] !== undefined) {
+      const r = pairSlots(s, firstByColorId[key], i, combo);
+      if (r.ok) return { type: 'pair', res: r };
+    }
+    if (firstByColor[b.color] !== undefined) {
+      const r = pairSlots(s, firstByColor[b.color], i, combo);
+      if (r.ok) return { type: 'pair', res: r };
+    }
+    if (firstByColorId[key] === undefined) firstByColorId[key] = i;
+    if (firstByColor[b.color] === undefined) firstByColor[b.color] = i;
+  }
+  return null;
+}
+
 export interface MilestoneDef { id: string; title: string; reward: number; check: (s: IncState) => boolean; progress?: (s: IncState) => string }
 export const INC_MILESTONES: MilestoneDef[] = [
   { id: 'm_order1', title: '完成第 1 单生意（结单发货）', reward: 40, check: (s) => s.ordersDone >= 1, progress: (s) => `${Math.min(1, s.ordersDone)}/1 单` },
-  { id: 'm_pairer', title: '购置「配对机械手」帮你自动碰', reward: 80, check: (s) => s.pairerLv >= 1, progress: (s) => (s.pairerLv >= 1 ? '已购置' : '左栏解锁 ¥260') },
-  { id: 'm_order3', title: '累计接待 3 位顾客', reward: 80, check: (s) => s.ordersDone >= 3, progress: (s) => `${s.ordersDone}/3 单` },
-  { id: 'm_auto', title: '购置「自动拆袋机」自动拆袋', reward: 200, check: (s) => s.autoLv >= 1, progress: (s) => (s.autoLv >= 1 ? '自动营业中' : '左栏购置 ¥1500') },
-  { id: 'm_order10', title: '累计完成 10 单生意', reward: 300, check: (s) => s.ordersDone >= 10, progress: (s) => `${s.ordersDone}/10 单` },
-  { id: 'm_sp1', title: '拆出 1 只隐藏款（稀有惊喜！）', reward: 300, check: (s) => s.stats.spCount + s.stats.seCount >= 1, progress: (s) => `${s.stats.spCount + s.stats.seCount}/1` },
-  { id: 'm_ocean', title: '解锁「深海果冻」新货盘', reward: 600, check: (s) => s.unlocked.includes('ocean'), progress: (s) => `授权金 ¥${fmtCN(Math.min(s.cash, INC_SERIES_MAP.ocean.unlockCost))}/${fmtCN(INC_SERIES_MAP.ocean.unlockCost)}` },
-  { id: 'm_order50', title: '累计完成 50 单生意', reward: 6000, check: (s) => s.ordersDone >= 50, progress: (s) => `${s.ordersDone}/50 单` },
-  { id: 'm_sweet', title: '解锁「甜心烘焙坊」货盘', reward: 3000, check: (s) => s.unlocked.includes('sweet'), progress: (s) => `授权金 ¥${fmtCN(Math.min(s.cash, INC_SERIES_MAP.sweet.unlockCost))}/${fmtCN(INC_SERIES_MAP.sweet.unlockCost)}` },
-  { id: 'm_branch1', title: '开出第 1 家连锁分店（全场×2）', reward: 150000, check: (s) => s.branches >= 1, progress: (s) => `${s.branches}/1` },
+  { id: 'm_pairer', title: '左栏购置「配对机械手」Lv.1', reward: 80, check: (s) => s.pairerLv >= 1, progress: (s) => (s.pairerLv >= 1 ? '已购置' : '点左栏 ¥160 购置') },
+  { id: 'm_mg2', title: '累计升级 4 次，晋升主播 Lv.2', reward: 150, check: (s) => s.managerLevel >= 2, progress: (s) => `已升级 ${s.totalUpgradesBought}/4 次` },
+  { id: 'm_auto', title: '购置「自动拆袋机」Lv.1', reward: 150, check: (s) => s.autoLv >= 1, progress: (s) => (s.autoLv >= 1 ? '已购置' : '点左栏 ¥320 购置') },
+  { id: 'm_pairer3', title: '机械手升 Lv.3 解锁「智能摆阵」', reward: 400, check: (s) => s.pairerLv >= 3, progress: (s) => `机械手 Lv.${s.pairerLv}/3` },
+  { id: 'm_ocean', title: '授权解锁「深海果冻」新货盘', reward: 600, check: (s) => s.unlocked.includes('ocean'), progress: (s) => `授权金 ¥${fmtCN(Math.min(s.cash, INC_SERIES_MAP.ocean.unlockCost))}/${fmtCN(INC_SERIES_MAP.ocean.unlockCost)}` },
+  { id: 'm_mg3', title: '累计升级 11 次，晋升主播 Lv.3', reward: 1500, check: (s) => s.managerLevel >= 3, progress: (s) => `已升级 ${s.totalUpgradesBought}/11 次` },
+  { id: 'm_order2', title: '大单来袭 Lv.2 淘汰 6 袋小穷单', reward: 2000, check: (s) => s.orderLv >= 2, progress: (s) => `大单来袭 Lv.${s.orderLv}/2` },
+  { id: 'm_mg5', title: '晋升主播 Lv.5（解锁全场更多收益）', reward: 8000, check: (s) => s.managerLevel >= 5, progress: (s) => `主播 Lv.${s.managerLevel}/5` },
+  { id: 'm_branch1', title: '开出第 1 家连锁分店（全场×2）', reward: 50000, check: (s) => s.branches >= 1, progress: (s) => `${s.branches}/1` },
 ];
 
 export function checkMilestones(s: IncState): MilestoneDef[] {
