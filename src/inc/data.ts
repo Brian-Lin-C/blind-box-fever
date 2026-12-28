@@ -3,15 +3,14 @@ import { TOY_MAP, SERIES_MAP, toyImgUrl, boxImgUrl, bootlegImgUrl } from '../gam
 import { DECOR_MAP } from '../game/decor';
 import type { IncState } from './types';
 
+// 衬卡色 = 盲盒内垫的彩色内衬卡纸颜色（直接作为公仔卡片整张背景色）
 export const INC_COLORS = [
-  { id: 0, name: '红', hex: '#fb7185' },
-  { id: 1, name: '橙', hex: '#fb923c' },
-  { id: 2, name: '黄', hex: '#facc15' },
-  { id: 3, name: '绿', hex: '#4ade80' },
-  { id: 4, name: '青', hex: '#2dd4bf' },
-  { id: 5, name: '蓝', hex: '#60a5fa' },
-  { id: 6, name: '紫', hex: '#c084fc' },
-  { id: 7, name: '粉', hex: '#f472b6' },
+  { id: 0, name: '草莓粉', bg: '#ffd6e5', border: '#e06b96', ink: '#a82856' },
+  { id: 1, name: '薄荷绿', bg: '#c7f2da', border: '#48b783', ink: '#166b46' },
+  { id: 2, name: '鹅蛋黄', bg: '#ffecb5', border: '#dfa938', ink: '#8a5a08' },
+  { id: 3, name: '天空蓝', bg: '#cce9ff', border: '#5aa9e6', ink: '#1c5d91' },
+  { id: 4, name: '薰衣草紫', bg: '#e5d8ff', border: '#a184e8', ink: '#55329e' },
+  { id: 5, name: '蜜橘橙', bg: '#ffdcc2', border: '#e89252', ink: '#9c4912' },
 ];
 
 export interface IncSeriesMeta {
@@ -26,11 +25,11 @@ export interface IncSeriesMeta {
 
 export const INC_SERIES: IncSeriesMeta[] = [
   { id: 'forest', name: '森林茶会', short: '森林', packPrice: 10, unlockCost: 0, accent: '#34d399', tagline: '奶油薄荷 · 软萌下午茶' },
-  { id: 'ocean', name: '深海果冻', short: '深海', packPrice: 40, unlockCost: 500, accent: '#38bdf8', tagline: '半透果冻珠光 · Q弹海灵' },
-  { id: 'sweet', name: '甜心烘焙坊', short: '甜心', packPrice: 160, unlockCost: 5000, accent: '#f472b6', tagline: '草莓糖霜 · 甜心烘焙' },
-  { id: 'magma', name: '暗黑机甲', short: '机甲', packPrice: 700, unlockCost: 45000, accent: '#f43f5e', tagline: '黑金装甲 · 硬核帅萌' },
-  { id: 'astral', name: '星界神话', short: '星界', packPrice: 3000, unlockCost: 800000, accent: '#c084fc', tagline: '紫金水晶 · 神话星辉' },
-  { id: 'cyber', name: '赛博霓虹', short: '赛博', packPrice: 15000, unlockCost: 8000000, accent: '#22d3ee', tagline: '霓虹夜光 · 赛博潮玩' },
+  { id: 'ocean', name: '深海果冻', short: '深海', packPrice: 40, unlockCost: 4500, accent: '#38bdf8', tagline: '半透果冻珠光 · Q弹海灵' },
+  { id: 'sweet', name: '甜心烘焙坊', short: '甜心', packPrice: 160, unlockCost: 75000, accent: '#f472b6', tagline: '草莓糖霜 · 甜心烘焙' },
+  { id: 'magma', name: '暗黑机甲', short: '机甲', packPrice: 700, unlockCost: 360000, accent: '#f43f5e', tagline: '黑金装甲 · 硬核帅萌' },
+  { id: 'astral', name: '星界神话', short: '星界', packPrice: 3000, unlockCost: 2800000, accent: '#c084fc', tagline: '紫金水晶 · 神话星辉' },
+  { id: 'cyber', name: '赛博霓虹', short: '赛博', packPrice: 15000, unlockCost: 26000000, accent: '#22d3ee', tagline: '霓虹夜光 · 赛博潮玩' },
 ];
 export const INC_SERIES_MAP: Record<SeriesId, IncSeriesMeta> = Object.fromEntries(INC_SERIES.map((s) => [s.id, s])) as Record<SeriesId, IncSeriesMeta>;
 
@@ -55,7 +54,7 @@ export const SELL_RARITY_MULT: Record<string, number> = { N: 0.42, R: 0.95, SR: 
 export const STAR_CHARM_MULT = [1, 1.25, 1.55, 1.9, 2.4];
 
 // 展柜每秒租金基准 = 所属系列袋价 * shelfUnit * starMult * qualityShelfMult
-export const SHELF_UNIT: Record<string, number> = { N: 0.004, R: 0.011, SR: 0.04, SP: 0.15, SE: 0.55, M: 0.018 };
+export const SHELF_UNIT: Record<string, number> = { N: 0.012, R: 0.03, SR: 0.1, SP: 0.35, SE: 1.1, M: 0.05 };
 export const Q_SHELF_MULT = [0.7, 0.85, 1.0, 1.2, 1.45];
 
 export const DUP_SHARDS: Record<string, number> = { N: 2, R: 3, SR: 6, SP: 15, SE: 30 };
@@ -125,3 +124,30 @@ export function decorFameSum(s: { decorOwned: string[] }): number {
 }
 
 export const machineImg = () => `${import.meta.env.BASE_URL}art/misc/auto_machine.webp`;
+
+export const ORDER_TIERS = [
+  { name: '尝鲜小单', bags: 6, feeMult: 0.9 },
+  { name: '标准套餐', bags: 8, feeMult: 1.08 },
+  { name: '加量套餐', bags: 17, feeMult: 1.26 },
+  { name: '豪横大单', bags: 30, feeMult: 1.44 },
+  { name: '端箱大单', bags: 45, feeMult: 1.62 },
+];
+
+export const CUSTOMER_POOL: { name: string; avatar: string }[] = [
+  { name: '草莓奶冻', avatar: '🍓' },
+  { name: '想要隐藏の喵', avatar: '🐱' },
+  { name: '奶糖小兔', avatar: '🐰' },
+  { name: '欧气满满的桃', avatar: '🍑' },
+  { name: '加班打工人', avatar: '💼' },
+  { name: '熬夜冠军熊', avatar: '🐻' },
+  { name: '拆盒上头中', avatar: '🔥' },
+  { name: '甜心小饼干', avatar: '🍪' },
+  { name: '奶茶续命中', avatar: '🧋' },
+  { name: '柠檬精本精', avatar: '🍋' },
+  { name: '云朵收藏家', avatar: '☁️' },
+  { name: '芝士就是力量', avatar: '🧀' },
+  { name: '快乐修勾', avatar: '🐶' },
+  { name: '抱着锦鲤许愿', avatar: '🎏' },
+  { name: '晚风刚刚好', avatar: '🌙' },
+  { name: '好运连连看', avatar: '🍀' },
+];

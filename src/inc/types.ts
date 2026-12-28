@@ -1,24 +1,70 @@
 import type { SeriesId } from '../game/types';
 
 export interface ToyRecord {
-  copies: number;
-  star: number; // 1..5 碎片升星
-  shards: number; // 专属碎片
+  copies: number; // 累计开到次数（图鉴核心数据）
+  star: number; // 废弃兼容字段，不再使用
+  shards: number; // 废弃兼容字段，不再使用
   bestQ: number; // 0..4 历史最佳品相
 }
 
-export type UpgradeKey = 'auto' | 'pairer' | 'profit' | 'shelfEff' | 'slot' | 'luck';
+export type UpgradeKey = 'auto' | 'pairer' | 'profit' | 'order' | 'shelfEff' | 'luck';
 
 export interface BoardToy {
   uid: number;
   slot: number; // 0..11
   id: string;
   name: string;
-  color: number; // 0..7
+  color: number; // 衬卡色 0..5（盲盒内衬卡纸颜色，决定整张卡片底色）
   isMeme: boolean;
   rarity: string;
   qIdx: number;
-  star: number; // 出生快照星级（仅卡片装饰）
+  star: number; // 固定 1（兼容）
+}
+
+export interface CustomerPreview {
+  name: string;
+  avatar: string;
+  tierIdx: number;
+}
+
+export interface CustomerOrder {
+  customerName: string;
+  avatar: string;
+  tierIdx: number; // 0..4 套餐档位
+  tierName: string;
+  packLabel: string; // 例如「拍 1 拆 8」
+  seriesId: SeriesId;
+  packPrice: number; // 下单时袋价快照
+  wishColor: number; // 许愿衬卡色 0..5
+  baseBags: number; // 起始盲袋数
+  queue: number; // 剩余待拆盲袋数
+  bonusCap: number; // 本单加袋总上限
+  bonusLeft: number; // 本单剩余可加袋额度
+  opened: number; // 本单已拆袋数
+  lastClearOpened: number; // 上次清台时的已拆袋数（防刷清台）
+  pairs: number; // 本单已碰对数
+  pairCash: number; // 本单累计配对提成（结单时统一入账）
+  tipBonus: number; // 隐藏款等给小费带来的加成倍率
+  wishHits: number; // 本单许愿命中次数
+  clearHits: number; // 本单清台次数
+  spInOrder: number;
+  seInOrder: number;
+  lastActionAt: number; // 上次拆袋/碰对时间戳（用于结单前留缓冲）
+}
+
+export interface OrderSummary {
+  customerName: string;
+  avatar: string;
+  packLabel: string;
+  baseFee: number;
+  pairCash: number;
+  tip: number;
+  leftover: number;
+  total: number;
+  bags: number;
+  pairs: number;
+  wishHits: number;
+  clearHits: number;
 }
 
 export interface IncState {
@@ -26,20 +72,26 @@ export interface IncState {
   cash: number;
   totalEarned: number;
   lifetimeBags: number;
-  pairCount: number; // 累计配对发货次数
-  autoLv: number; // 自动拆盒机等级（往桌上放袋速度）
-  pairerLv: number; // 自动配对机械手技能等级（配对间隔）
-  profitLv: number; // 回收议价（收益倍率）
+  pairCount: number;
+  autoLv: number; // 自动拆袋机等级（自动拆当前订单的袋）
+  pairerLv: number; // 配对机械手技能等级（自动碰同色）
+  profitLv: number; // 议价与小费
   shelfEffLv: number; // 展柜装修效率
-  slotLv: number; // 展柜容量等级
+  slotLv: number; // 废弃兼容字段
+  orderLv: number; // 套餐拉客等级（大单占比提升）
   luckLv: number; // 欧气品控
-  branches: number; // 已开分店数（每家全场收益 ×2）
-  seriesId: SeriesId; // 当前生产货盘
-  unlocked: SeriesId[]; // 已解锁货盘
-  toys: Record<string, ToyRecord>; // 图鉴收藏（与图鉴组件通用）
+  branches: number;
+  seriesId: SeriesId;
+  unlocked: SeriesId[];
+  toys: Record<string, ToyRecord>;
   decorOwned: string[];
   milestonesClaimed: string[];
-  board: (BoardToy | null)[]; // 桌面 12 格（固定长度 12）
+  board: (BoardToy | null)[];
+  ordersDone: number; // 累计结单发货数
+  currentOrder: CustomerOrder | null;
+  nextQueue: CustomerPreview[]; // 排队顾客预览（3位）
+  lastOrderSummary: OrderSummary | null;
+  orderCooldownUntil: number; // 上一单发货展示结束时间戳
   pitySe: number;
   nextUid: number;
   lastSavedAt: number;
@@ -48,11 +100,11 @@ export interface IncState {
 }
 
 export interface SpawnResult {
-  placed: boolean; // 是否成功摆上桌面（桌面满则自动甩卖）
-  slotIndex: number; // 若摆上则为格位下标
+  placed: boolean;
+  slotIndex: number;
   item?: BoardToy;
-  cashGain: number; // 本袋出货获得的钱（基础出货金或溢出甩卖金）
-  pairableSlot?: number; // 若桌上有同色伙伴，返回一个伙伴格位（用于提示玩家！）
+  cashGain: number;
+  pairableSlot?: number;
   rarity: string;
   isNew: boolean;
   isMeme: boolean;
@@ -60,6 +112,10 @@ export interface SpawnResult {
   name: string;
   color: number;
   qIdx: number;
+  wishHit?: boolean; // 是否拆中本单许愿衬卡色
+  bonusAdded?: number; // 本次实际加拆了几袋进本单
+  outOfQueue?: boolean; // 本单袋子已拆完
+  boardFull?: boolean; // 桌面已满放不下
 }
 
 export interface PairResult {
@@ -71,6 +127,7 @@ export interface PairResult {
   idB: string;
   name: string;
   color: number;
-  reward: number; // 配对发货总奖金
-  combo: number; // 当前连配层数
+  reward: number; // 本次配对给本单追加的提成（结单统一入账）
+  combo: number; // 本单内累计第几对
+  clearBonus?: number; // 触发清台额外加拆的袋数
 }
