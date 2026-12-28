@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Lock } from 'lucide-react';
 import { TOY_MAP } from '../../game/data';
-import { SERIES_META, RARITY_INFO_LIVE, QUALITY_LIVE, MEME_LIST, MEME_GROUP_INFO, itemImageUrl, nextStarNeed } from '../data';
+import { SERIES_META, RARITY_INFO_LIVE, QUALITY_LIVE, MEME_LIST, MEME_GROUP_INFO, itemImageUrl } from '../data';
 import type { ToyRecord } from '../types';
 import { HiddenAura } from '../../components/HiddenAura';
 import { liveSfx } from '../sfx';
@@ -61,7 +61,7 @@ export const DexModal: React.FC<{
             <h2 className="text-xl font-black">公仔图鉴</h2>
             <span className="sticker-tag rounded-lg bg-white px-2.5 py-0.5 text-xs font-black">精致 {ownedNormalCount}/90</span>
             <span className="sticker-tag rounded-lg bg-[#f8d7f3] px-2.5 py-0.5 text-xs font-black">阴间名场面 {ownedMemeCount}/24</span>
-            <span className="hidden text-xs font-bold text-[#7d6b58] sm:inline">顶部星星为培养星级 · 点卡片看超清大图</span>
+            <span className="hidden text-xs font-bold text-[#7d6b58] sm:inline">点亮开到过的款式 · 记录累计开到次数 · 点卡片看大图</span>
           </div>
           <button onClick={onClose} className="sticker-btn flex h-9 w-9 items-center justify-center rounded-xl" title="关闭">
             <X className="h-5 w-5" />
@@ -120,10 +120,7 @@ const DexCard: React.FC<{ id: string; state: DexState; onInspect: (id: string) =
   const meme = MEME_LIST.find((m) => m.id === id);
   const rec = state.toys[id];
   const owned = (rec?.copies ?? 0) > 0;
-  const star = rec?.star ?? 1;
   const qIdx = rec?.bestQ ?? 2;
-  const shards = rec?.shards ?? 0;
-  const need = nextStarNeed(id, star);
   const isSE = toy?.rarity === 'SE';
   const isSP = toy?.rarity === 'SP';
   const rInfo = toy ? RARITY_INFO_LIVE[toy.rarity] : null;
@@ -135,21 +132,12 @@ const DexCard: React.FC<{ id: string; state: DexState; onInspect: (id: string) =
       whileHover={{ y: -3 }}
       whileTap={{ scale: 0.98 }}
       onClick={() => { liveSfx.click(); onInspect(id); }}
-      className={`relative flex flex-col overflow-hidden rounded-2xl border-2 border-[#3b2a1e] bg-[#fffcf6] text-left shadow-[3px_3px_0_#3b2a1e] transition ${owned && star >= 5 ? 'bg-[#fff3c4]' : ''}`}
+      className={`relative flex flex-col overflow-hidden rounded-2xl border-2 border-[#3b2a1e] bg-[#fffcf6] text-left shadow-[3px_3px_0_#3b2a1e] transition ${owned ? 'bg-[#fffaf0]' : ''}`}
     >
-      <div className={`flex items-center justify-between px-2.5 pt-2 ${owned && star === 5 ? 'bg-[#ffe48a]' : ''}`}>
-        <div className="flex items-center text-sm leading-none">
-          {[1, 2, 3, 4, 5].map((i) => (
-            <span key={i} style={{ color: owned && i <= star ? '#e08a00' : '#d9cbb5' }} className={owned && star === 5 && i <= star ? 'drop-shadow-[0_1px_0_#92400e]' : ''}>★</span>
-          ))}
-        </div>
-        {owned && star >= 5 && <span className="text-[10px] font-black text-[#b45309]">满星</span>}
-      </div>
-
-      <div className="relative mx-2 mt-1 flex h-24 items-center justify-center rounded-xl bg-[#f6efe3] sm:h-28">
+      <div className="relative mx-2 mt-2 flex h-24 items-center justify-center rounded-xl bg-[#f6efe3] sm:h-28">
         {owned && (isSE || isSP) && <div className="pointer-events-none absolute inset-0 opacity-80"><HiddenAura variant={isSE ? 'se' : 'sp'} /></div>}
         <img src={itemImageUrl(id)} alt={toy?.name || meme?.name} loading="lazy" draggable={false} className={`relative z-10 max-h-full max-w-full object-contain drop-shadow-sm transition group-hover:scale-105 ${owned ? '' : 'opacity-40 grayscale'}`} />
-        {!owned && <span className="absolute bottom-1 rounded-md border border-[#3b2a1e] bg-white px-1.5 py-0.5 text-[10px] font-black text-[#7d6b58]"><Lock className="mr-0.5 inline h-2.5 w-2.5" /> 未收录</span>}
+        {!owned && <span className="sticker-tag absolute left-1 top-1 rounded-md bg-white px-1.5 py-0.5 text-[10px] font-black text-[#7d6b58]"><Lock className="mr-0.5 inline h-2.5 w-2.5" /> 未解锁</span>}
         <span className="absolute right-1 top-1 rounded-md border border-[#3b2a1e] px-1.5 py-0.5 text-[10px] font-black" style={{ color: rInfo ? '#3b2a1e' : mGroup?.color, background: '#ffffff' }}>
           {toy ? rInfo?.short : mGroup?.short}
         </span>
@@ -162,20 +150,21 @@ const DexCard: React.FC<{ id: string; state: DexState; onInspect: (id: string) =
 
       <div className="px-2.5 pt-1.5">
         <div className="truncate text-xs font-black">{toy?.name || meme?.name}</div>
-        <div className="mt-0.5 flex items-center justify-between text-[10px] font-bold text-[#8c7a63]">
+        <div className="mt-0.5 text-[10px] font-bold text-[#8c7a63]">
           <span>{toy ? `#${toy.indexNo}` : mGroup?.name}</span>
-          {owned && <span>拥有 {rec.copies}</span>}
         </div>
       </div>
 
-      <div className="mt-auto px-2.5 pb-2.5 pt-2">
-        <div className="flex items-center justify-between text-[10px] font-black">
-          <span className="text-[#8c7a63]">碎片</span>
-          <span className={star >= 5 && owned ? 'text-[#b45309]' : 'text-[#3b2a1e]'}>{star >= 5 && owned ? '满星 ★5' : `${shards}/${need}`}</span>
-        </div>
-        <div className="mt-1 h-1.5 overflow-hidden rounded-full border border-[#3b2a1e]/30 bg-[#efe4cf]">
-          <div className="h-full bg-[#e8503a]" style={{ width: `${star >= 5 && owned ? 100 : Math.min(100, (shards / Math.max(1, need)) * 100)}%` }} />
-        </div>
+      <div className="mt-auto px-2.5 pb-2.5 pt-1.5">
+        {owned ? (
+          <div className="rounded-lg border border-[#3b2a1e] bg-[#bfead7] px-1.5 py-1 text-center text-[11px] font-black text-[#3b2a1e]">
+            已开到 ×{rec.copies}
+          </div>
+        ) : (
+          <div className="rounded-lg border border-dashed border-[#b9a68c] bg-[#f2ebdf] px-1.5 py-1 text-center text-[11px] font-bold text-[#9a8871]">
+            还没开到过
+          </div>
+        )}
       </div>
     </motion.button>
   );

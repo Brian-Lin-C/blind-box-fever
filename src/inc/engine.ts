@@ -1,8 +1,8 @@
 import type { SeriesId } from '../game/types';
 import { TOY_MAP } from '../game/data';
 import {
-  INC_SERIES, INC_SERIES_MAP, INC_COLORS, SHELF_UNIT, Q_SHELF_MULT, STAR_CHARM_MULT,
-  DUP_SHARDS, MEME_MAP_INC, nextIncStarNeed, fmtCN, decorFameSum,
+  INC_SERIES, INC_SERIES_MAP, INC_COLORS, SHELF_UNIT, Q_SHELF_MULT,
+  MEME_MAP_INC, fmtCN, decorFameSum,
 } from './data';
 import type { IncState, UpgradeKey, BoardToy, SpawnResult, PairResult } from './types';
 
@@ -103,7 +103,7 @@ export function estimatePairPerSec(s: IncState): number {
 }
 export function bagIncomePerSec(s: IncState): number { return estimatePairPerSec(s); }
 
-export function itemShelfUnitRate(s: IncState, id: string, star: number, q: number): number {
+export function itemShelfUnitRate(s: IncState, id: string, q: number): number {
   let baseP = 120;
   const toy = TOY_MAP[id];
   if (toy) baseP = INC_SERIES_MAP[toy.series].packPrice;
@@ -112,15 +112,15 @@ export function itemShelfUnitRate(s: IncState, id: string, star: number, q: numb
     baseP = m.group === 0 ? 160 : m.group === 1 ? 130 : m.group === 2 ? 80 : id === 'weird_1' ? 9000 : 300;
   }
   const r = toy ? toy.rarity : 'M';
-  return baseP * (SHELF_UNIT[r] ?? 0.02) * (STAR_CHARM_MULT[Math.max(0, Math.min(4, star - 1))] || 1) * (Q_SHELF_MULT[Math.max(0, Math.min(4, q))] || 1);
+  return baseP * (SHELF_UNIT[r] ?? 0.02) * (Q_SHELF_MULT[Math.max(0, Math.min(4, q))] || 1);
 }
 
-export interface ShelfSlotInfo { id: string; rate: number; star: number; q: number }
+export interface ShelfSlotInfo { id: string; rate: number; q: number }
 export function getShelfSlots(s: IncState): { items: ShelfSlotInfo[]; count: number; cap: number; synergy: number; synergyText: string } {
   const all: ShelfSlotInfo[] = [];
   for (const [id, r] of Object.entries(s.toys)) {
     if (r.copies <= 0) continue;
-    all.push({ id, rate: itemShelfUnitRate(s, id, r.star, r.bestQ), star: r.star, q: r.bestQ });
+    all.push({ id, rate: itemShelfUnitRate(s, id, r.bestQ), q: r.bestQ });
   }
   all.sort((a, b) => b.rate - a.rate);
   const top = all.slice(0, slotCount(s));
@@ -242,11 +242,11 @@ export function spawnBag(s: IncState, forceColor?: number): SpawnResult {
   const P = INC_SERIES_MAP[sid].packPrice;
   const color = typeof forceColor === 'number' ? forceColor : Math.floor(Math.random() * INC_COLORS.length);
 
-  let id = '', name = '', isMeme = false, rarity = 'N', qIdx = 2, shardBase = 2;
+  let id = '', name = '', isMeme = false, rarity = 'N', qIdx = 2;
   if (Math.random() < 0.05) {
     const memes = Object.values(MEME_MAP_INC);
     const m = memes[Math.floor(Math.random() * memes.length)];
-    id = m.id; name = m.name; isMeme = true; rarity = 'M'; qIdx = 2; shardBase = 8;
+    id = m.id; name = m.name; isMeme = true; rarity = 'M'; qIdx = 2;
     s.stats.memeCount++;
   } else {
     s.pitySe++;
@@ -269,24 +269,16 @@ export function spawnBag(s: IncState, forceColor?: number): SpawnResult {
     if (rarity === 'SP') qw = [0, 8, 32, 42, 18];
     if (rarity === 'SE') qw = [0, 0, 15, 45, 40];
     qIdx = pickIdx(qw);
-    shardBase = DUP_SHARDS[rarity] ?? 2;
     if (rarity === 'SR') s.stats.seCount += 0;
     if (rarity === 'SP') s.stats.spCount++;
     if (rarity === 'SE') s.stats.seCount++;
   }
 
-  // 图鉴与碎片升星
+  // 图鉴只记录解锁与累计开到次数
   const rec = s.toys[id] || (s.toys[id] = { copies: 0, star: 1, shards: 0, bestQ: qIdx });
   rec.copies++;
   if (!isMeme && qIdx > rec.bestQ) rec.bestQ = qIdx;
   const isNew = rec.copies === 1;
-  if (rec.star < 5) {
-    rec.shards += shardBase;
-    while (rec.star < 5) {
-      const need = nextIncStarNeed(id, rec.star);
-      if (rec.shards >= need) { rec.shards -= need; rec.star++; if (rec.star === 5) s.stats.star5Count++; } else break;
-    }
-  }
 
   s.lifetimeBags++;
   // 找空木格（随机空位，摊开更自然）
@@ -296,7 +288,7 @@ export function spawnBag(s: IncState, forceColor?: number): SpawnResult {
   let cashGain = 0, placed = false, slotIndex = -1, item: BoardToy | undefined;
   if (emptySlots.length > 0) {
     slotIndex = emptySlots[Math.floor(Math.random() * emptySlots.length)];
-    item = { uid: s.nextUid++, slot: slotIndex, id, name, color, isMeme, rarity, qIdx, star: rec.star };
+    item = { uid: s.nextUid++, slot: slotIndex, id, name, color, isMeme, rarity, qIdx, star: 1 };
     s.board[slotIndex] = item;
     cashGain = spawnBaseIncome(s);
     placed = true;

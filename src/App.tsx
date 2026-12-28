@@ -514,7 +514,6 @@ export function App() {
                 return it ? (
                   <button key={i} onClick={() => setInspectId(it.id)} className="sticker-tag relative flex h-12 items-center justify-center rounded-lg bg-[#f6efe3] hover:-translate-y-0.5 transition">
                     <img src={incImgUrl(it.id)} alt="" className="h-9 w-9 object-contain drop-shadow-sm" loading="lazy" />
-                    <span className="absolute bottom-0 right-0.5 text-[8px] font-black text-[#d97706]">{'★'.repeat(it.star)}</span>
                   </button>
                 ) : <div key={i} className="flex h-12 items-center justify-center rounded-lg border-2 border-dashed border-[#d6c3a3] text-[9px] text-[#b3a086]">空</div>;
               })}
@@ -792,7 +791,7 @@ export function App() {
               <span className="sticker-tag rounded bg-white px-1.5 py-0.5 text-[10px]">已开 {s.branches} 家</span>
             </div>
             <p className="mt-1.5 text-xs font-bold leading-relaxed text-[#6b5135]">
-              开下一家分店，<b className="text-[#e8503a]">全场所有收益永久 ×2</b>！图鉴、升星、机器技能全部保留不重来。
+              开下一家分店，<b className="text-[#e8503a]">全场所有收益永久 ×2</b>！图鉴、装修、机器技能全部保留不重来。
             </p>
             <button
               disabled={s.cash < bCost}

@@ -4,7 +4,7 @@ import { motion } from 'framer-motion';
 import { Minus, Plus, X, Sparkles } from 'lucide-react';
 import { HiddenAura } from '../../components/HiddenAura';
 import { TOY_MAP, SERIES_MAP } from '../../game/data';
-import { QUALITY_LIVE, RARITY_INFO_LIVE, RARITY_SELL_MULT, MEME_MAP, MEME_GROUP_INFO, itemImageUrl, nextStarNeed, formatGold, LIVE_SERIES_MAP } from '../data';
+import { QUALITY_LIVE, RARITY_INFO_LIVE, RARITY_SELL_MULT, MEME_MAP, MEME_GROUP_INFO, itemImageUrl, formatGold, LIVE_SERIES_MAP } from '../data';
 import type { ToyRecord } from '../types';
 
 export const InspectModal: React.FC<{
@@ -15,7 +15,6 @@ export const InspectModal: React.FC<{
   const [zoom, setZoom] = useState(1);
   const rec = state.toys[itemId];
   const owned = (rec?.copies ?? 0) > 0;
-  const star = rec?.star ?? 1;
   const qIdx = rec?.bestQ ?? 2;
   const meme = MEME_MAP[itemId];
   const toy = TOY_MAP[itemId];
@@ -37,8 +36,6 @@ export const InspectModal: React.FC<{
   const isSP = toy?.rarity === 'SP';
   const rInfo = toy ? RARITY_INFO_LIVE[toy.rarity] : null;
   const mGroup = meme ? MEME_GROUP_INFO[meme.group] : null;
-  const need = nextStarNeed(itemId, star);
-  const shards = rec?.shards ?? 0;
 
   return createPortal(
     <motion.div
@@ -98,10 +95,8 @@ export const InspectModal: React.FC<{
 
           <div className="mt-5 space-y-2.5">
             <div className="flex items-center justify-between rounded-2xl border-2 border-[#3b2a1e] bg-white px-4 py-2.5">
-              <span className="text-xs font-bold text-[#7d6b58]">培养星级</span>
-              <div className="flex items-center text-xl">
-                {[1, 2, 3, 4, 5].map((i) => <span key={i} style={{ color: i <= star && owned ? '#e08a00' : '#d9cbb5' }}>★</span>)}
-              </div>
+              <span className="text-xs font-bold text-[#7d6b58]">图鉴状态</span>
+              <span className="text-xs font-black">{owned ? '✅ 已解锁收录' : '🔒 尚未解锁'}</span>
             </div>
             <div className="flex items-center justify-between rounded-2xl border-2 border-[#3b2a1e] bg-white px-4 py-2.5">
               <span className="text-xs font-bold text-[#7d6b58]">最高品相</span>
@@ -109,16 +104,9 @@ export const InspectModal: React.FC<{
                 <span className="rounded-lg border border-[#3b2a1e] px-3 py-0.5 text-xs font-black" style={{ color: QUALITY_LIVE[qIdx].color, background: QUALITY_LIVE[qIdx].bg }}>{QUALITY_LIVE[qIdx].full}</span>
               ) : <span className="text-xs font-bold text-[#8c7a63]">{meme ? '特殊名场面' : '待解锁'}</span>}
             </div>
-            <div className="rounded-2xl border-2 border-[#3b2a1e] bg-white px-4 py-2.5">
-              <div className="flex items-center justify-between text-xs font-bold text-[#7d6b58]">
-                <span>专属碎片（自动升星）</span>
-                <span className="text-sm font-black text-[#3b2a1e]">{star >= 5 && owned ? '满星 ★5' : `${shards}/${need}`}</span>
-              </div>
-              {owned && star < 5 && (
-                <div className="mt-2 h-2 overflow-hidden rounded-full border border-[#3b2a1e]/30 bg-[#efe4cf]">
-                  <div className="h-full bg-[#e8503a]" style={{ width: `${Math.min(100, (shards / Math.max(1, need)) * 100)}%` }} />
-                </div>
-              )}
+            <div className="flex items-center justify-between rounded-2xl border-2 border-[#3b2a1e] bg-[#bfead7] px-4 py-2.5">
+              <span className="text-xs font-black text-[#3b2a1e]">累计开到次数</span>
+              <span className="text-lg font-black tabular text-[#3b2a1e]">{owned ? `${rec.copies} 次` : '0 次'}</span>
             </div>
           </div>
 
@@ -129,7 +117,7 @@ export const InspectModal: React.FC<{
           )}
 
           <div className="mt-4 flex items-center justify-between text-xs font-bold text-[#7d6b58]">
-            <span>{owned ? `已拥有实物 ${rec.copies} 只` : '还没拆到过这只'}</span>
+            <span>{owned ? '开到过就会点亮图鉴' : '拆到这只即可点亮图鉴'}</span>
             {owned && !meme && toy && <span>参考价值 ¥{formatGold(LIVE_SERIES_MAP[toy.series].packPrice * (RARITY_SELL_MULT[toy.rarity] ?? 0.05) * QUALITY_LIVE[qIdx].mult)}</span>}
           </div>
           <p className="mt-3 flex items-center gap-1 text-[11px] font-bold text-[#8c7a63]"><Sparkles className="h-3 w-3" /> 滚轮缩放欣赏 · Esc 或点空白处关闭</p>
