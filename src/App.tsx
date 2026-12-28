@@ -12,6 +12,7 @@ import {
   INC_MILESTONES, branchMult, BOARD_SLOTS, INC_SAVE_KEY, canPairItems, BOARD_LINES, orderShowcaseBonus,
   autoBagsPerAction, mechanicalActionsPerTurn, armSmartStep, isUpgradeUnlocked, UPGRADE_UNLOCK_MANAGER_LV,
   upgradeEffectInfo, checkManagerPromotions, makeOrderFromPreview, managerMult, tickQueueHeat, managerProgressToNext, upgradeCountForNextManagerLevel,
+  fameProgress, fameTierInfo, FAME_PER_RARITY,
 } from './inc/engine';
 import type { IncState, SpawnResult, UpgradeKey, PairResult } from './inc/types';
 import { liveSfx } from './live/sfx';
@@ -150,14 +151,28 @@ export function App() {
 
   const pushFloat = useCallback((text: string, color: string, x = 50, y = 50, big = false) => {
     const id = Date.now() + Math.random();
-    setFloats((prev) => [...prev.slice(-12), { id, text, color, x, y, big }]);
-    window.setTimeout(() => setFloats((prev) => prev.filter((f) => f.id !== id)), big ? 1350 : 950);
+    setFloats((prev) => [...prev.slice(-8), { id, text, color, x, y, big }]);
+    window.setTimeout(() => setFloats((prev) => prev.filter((f) => f.id !== id)), big ? 2700 : 2100);
   }, []);
 
+  const bannerQueueRef = useRef<{ id: number; text: string; tone: 'gold' | 'green' | 'coral' }[]>([]);
+  const bannerUntilRef = useRef(0);
   const showBanner = useCallback((text: string, tone: 'gold' | 'green' | 'coral' = 'gold') => {
-    const id = Date.now() + Math.random();
-    setBanner({ id, text, tone });
-    window.setTimeout(() => setBanner((cur) => (cur?.id === id ? null : cur)), 3000);
+    bannerQueueRef.current.push({ id: Date.now() + Math.random(), text, tone });
+    if (bannerQueueRef.current.length > 4) bannerQueueRef.current.shift();
+  }, []);
+  useEffect(() => {
+    const t = window.setInterval(() => {
+      if (Date.now() < bannerUntilRef.current) return;
+      const next = bannerQueueRef.current.shift();
+      if (next) {
+        bannerUntilRef.current = Date.now() + 4800; // 每条完整展示 4.8 秒再切下一条
+        setBanner(next);
+      } else {
+        setBanner((cur) => (cur ? null : cur));
+      }
+    }, 200);
+    return () => window.clearInterval(t);
   }, []);
 
   const pushMergeAnim = useCallback((res: PairResult, isAuto: boolean, delayMs = 0) => {
@@ -174,7 +189,7 @@ export function App() {
       idA: res.idA, idB: res.idB, idC: res.idC, color: res.color,
       reward: res.reward, combo: res.combo, auto: isAuto, pairBagBonus: res.pairBagBonus || 0, clearBonus: res.clearBonus || 0, delayMs,
     }]);
-    window.setTimeout(() => setMerges((prev) => prev.filter((m) => m.id !== id)), 1480 + delayMs);
+    window.setTimeout(() => setMerges((prev) => prev.filter((m) => m.id !== id)), 1950 + delayMs);
   }, []);
 
   const playPairSuccess = useCallback((res: PairResult, isAuto: boolean, delayMs = 0) => {
@@ -242,7 +257,7 @@ export function App() {
     for (const p of promos) {
       liveSfx.se();
       const unlockText = p.unlockedNames.length > 0 ? ` · 解锁新升级【${p.unlockedNames.join('】【')}】` : '';
-      showBanner(`主播晋升 Lv.${p.level}！全场收益+50% · 礼金 +¥${fmtCN(p.gift)}${unlockText}`, 'green');
+      showBanner(`🎙 主播晋升 Lv.${p.level}！全店收益累计 +${(p.level - 1) * 15}% · 晋升礼金 +¥${fmtCN(p.gift)}${unlockText}`, 'green');
       pushDanmaku(`🎙 主播升到 Lv.${p.level} 啦！全场收益暴涨！`, true);
       setViewers((v) => v + 3000 * p.level);
     }
@@ -262,7 +277,7 @@ export function App() {
 
   const handleSpawnVisual = useCallback((res: SpawnResult) => {
     if (res.boardFull) {
-      pushFloat('垫纸满啦！先把同色拖一起碰掉腾位置', '#e8503a', 50, 40, true);
+      pushFloat('垫纸满啦！先碰掉同色腾位置', '#e8503a', 50, 40, true);
       return;
     }
     if (res.outOfQueue || (!res.placed && !res.onShowcase)) return;
@@ -277,13 +292,24 @@ export function App() {
       window.setTimeout(() => setFlyRare((prev) => prev.filter((x) => x.id !== fid)), 720);
       const bump = res.rarity === 'SE' ? 26000 : res.rarity === 'SP' ? 8000 : 1500;
       setViewers((v) => v + bump + Math.floor(Math.random() * 500));
+      if (res.fameGain && res.fameGain > 0) {
+        pushFloat(`🔥 人气 +${res.fameGain}`, res.rarity === 'SE' || res.rarity === 'SP' ? '#e8503a' : '#b45309', 50, 26, res.rarity !== 'SR');
+      }
+      if (res.fameTierUpTitle) {
+        const upInfo = fameTierInfo(sRef.current);
+        liveSfx.se();
+        window.setTimeout(() => liveSfx.bell(9, true), 180);
+        showBanner(`🔥 直播间人气升至「${upInfo.title}」！${upInfo.unlockText}`, 'green');
+        pushDanmaku(`🎉 人气突破「${upInfo.title}」！大单豪客涌进来了！`, true);
+        setViewers((v) => v + 2500 * (upInfo.tier || 1));
+      }
       if (res.rarity === 'SE') {
-        showBanner(`👑 大隐藏降临「${res.name}」！已摆上镜头展示架 C 位！`, 'gold');
+        showBanner(`👑 大隐藏「${res.name}」炸场！人气 +${res.fameGain || FAME_PER_RARITY.SE}，观众全看疯了！`, 'gold');
         pushDanmaku('卧槽大隐藏！！老板大气刷起来！', true);
-        pushDanmaku('快截图！这单展示架封神了！', true);
+        pushDanmaku('这单人气直接起飞，后面大单要来！', true);
       } else if (res.rarity === 'SP') {
-        showBanner(`🌸 小隐藏「${res.name}」上架展示架！观众都看呆了`, 'gold');
-        pushDanmaku('小隐藏上展示架！吸吸欧气！', true);
+        showBanner(`🌸 小隐藏「${res.name}」上架！人气 +${res.fameGain || FAME_PER_RARITY.SP}，大单顾客在路上了～`, 'gold');
+        pushDanmaku('小隐藏上展示架！人气暴涨吸吸欧气！', true);
       } else if (res.rarity === 'SR') {
         pushDanmaku(`哇！SR「${res.name}」摆上展示架～`);
       } else {
@@ -516,7 +542,7 @@ export function App() {
             setSelectedSlot(null);
             commit();
           } else {
-            pushFloat('底色不同不能碰哦，找同底色的！', '#e8503a', 50, 28, true);
+            pushFloat('衬卡底色不同，不能碰！', '#e8503a', 50, 28, true);
           }
         }
         setDragVisual(null);
@@ -609,6 +635,7 @@ export function App() {
   // 统计与派生
   const s = state;
   const rd = equippedRoomDecor(s);
+  const fp = fameProgress(s);
   const curOrder = s.currentOrder;
   const summary = s.lastOrderSummary;
   const shelfGroup = getShelfSlots(s);
@@ -674,7 +701,7 @@ export function App() {
     if (!hasPairOnBoard) return;
     setPairHintUntil(Date.now() + 1800);
     liveSfx.click();
-    pushFloat('👉 只有相同衬卡底色的两只才能碰一起！', '#1f7a52', 50, 28, true);
+    pushFloat('点两只同底色的公仔碰对！', '#1f7a52', 50, 28, true);
   };
 
   const ringBellManual = () => {
@@ -690,7 +717,6 @@ export function App() {
     const w: Record<string, number> = { SE: 4, SP: 3, SR: 2, M: 1 };
     return (w[b.rarity] || 1) - (w[a.rarity] || 1);
   });
-  const showcaseBonusEst = curOrder ? orderShowcaseBonus(s, curOrder) : 0;
   const viewersText = viewers >= 10000 ? `${(viewers / 10000).toFixed(1)}万` : `${Math.round(viewers).toLocaleString()}`;
 
 
@@ -850,8 +876,8 @@ export function App() {
                             })}
                             <motion.div
                               initial={{ left: `${m.mx}%`, top: `${m.my}%`, scale: 0, y: 0, opacity: 0 }}
-                              animate={{ scale: [0, 1.2, 1], y: [-6, -22, -48], opacity: [0, 1, 1, 0] }}
-                              transition={{ duration: 1.0, delay: m.delayMs / 1000 + 0.36 }}
+                              animate={{ scale: [0, 1.2, 1], y: [-6, -20, -44], opacity: [0, 1, 1, 0] }}
+                              transition={{ duration: 1.6, delay: m.delayMs / 1000 + 0.36, times: [0, 0.2, 0.8, 1] }}
                               className="absolute -translate-x-1/2 -translate-y-1/2 text-center"
                             >
                               <div className={`${m.kind === 'triple' ? 'text-4xl' : 'text-3xl'} drop-shadow`}>{m.kind === 'triple' ? '🏆' : '🎁'}</div>
@@ -867,7 +893,7 @@ export function App() {
                       </AnimatePresence>
 
                       {floats.map((f) => (
-                        <motion.div key={f.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: [0, 1, 1, 0], y: -26 }} transition={{ duration: 1.0 }} className="absolute z-50 -translate-x-1/2 whitespace-nowrap rounded-lg border-2 border-[#3b2a1e] bg-white px-2 py-0.5 text-[11px] font-black shadow-md" style={{ left: `${f.x}%`, top: `${f.y}%`, color: f.color }}>
+                        <motion.div key={f.id} initial={{ opacity: 0 }} animate={{ opacity: [0, 1, 1, 0], y: [8, -4, -16, -30] }} transition={{ duration: f.big ? 2.6 : 2.0, times: [0, 0.12, 0.8, 1], ease: 'easeOut' }} className="pointer-events-none absolute z-50 max-w-[230px] -translate-x-1/2 whitespace-normal rounded-xl border-2 border-[#3b2a1e] bg-[#fffdf8] px-2.5 py-1 text-center text-xs font-black leading-snug shadow-md" style={{ left: `${f.x}%`, top: `${f.y}%`, color: f.color }}>
                           {f.text}
                         </motion.div>
                       ))}
@@ -924,16 +950,16 @@ export function App() {
 
   // 手机竖屏直播台：顶部横向亚克力展示架 -> 全宽大直播垫 -> 盲袋+按铃横条 -> 公屏弹幕
   const mobileStageJsx = (
-    <div data-wood-mat="true" data-room-mat={rd.matId} className="wood-mat relative flex w-full flex-col gap-2 rounded-[1.4rem] p-2" style={{ backgroundImage: rd.mat.bgImage, backgroundSize: rd.mat.bgSize, boxShadow: rd.mat.glowShadow }}>
+    <div data-wood-mat="true" data-room-mat={rd.matId} className="wood-mat relative flex w-full flex-col gap-1.5 rounded-[1.4rem] p-2" style={{ backgroundImage: rd.mat.bgImage, backgroundSize: rd.mat.bgSize, boxShadow: rd.mat.glowShadow }}>
       {/* 顶部：横向镜头展示架（2 行 × 6 列，高货照样自动上架展示） */}
       <div data-showcase-rack="true" data-room-rack={rd.rackId} className="rounded-xl border-2 p-1.5 shadow-sm" style={{ borderColor: rd.rack.border, background: rd.rack.bg, boxShadow: rd.rack.glowShadow }}>
       <div className="mb-1 flex items-center justify-between px-0.5 text-[10px] font-black">
       <span className="rounded px-1.5" style={{ background: rd.rack.badgeBg, color: rd.rack.badgeText }}>✨ 镜头展示架</span>
-          <span className="text-[#7d6b58]">高货 {s.showcase?.length || 0} 件 · 奖 <span className="text-[#d97706]">¥{fmtCN(showcaseBonusEst)}</span></span>
+          <span className="text-[#7d6b58]">高货 {s.showcase?.length || 0} 件 · <span className="text-[#e8503a]">人气 +{curOrder?.fameGainedInOrder || 0}</span></span>
         </div>
         <div className="grid grid-cols-6 gap-1">
           {Array.from({ length: 12 }).map((_, i) => (
-            <div key={i} className="h-8 sm:h-10">
+            <div key={i} className="h-8 sm:h-9">
               {renderShowcaseButtonItem(sortedShowcase[i], i, true)}
             </div>
           ))}
@@ -941,7 +967,7 @@ export function App() {
       </div>
 
       {/* 中部：全宽直播垫纸（大格子方便手指拖拽） */}
-      <div style={{ borderColor: rd.mat.innerBorder }} className="relative flex h-[clamp(210px,31dvh,290px)] flex-col rounded-xl border-2 bg-[#fffdf8] p-1.5 sm:h-[clamp(255px,34dvh,330px)]">
+      <div style={{ borderColor: rd.mat.innerBorder }} className="relative flex h-[clamp(205px,30dvh,285px)] flex-col rounded-xl border-2 bg-[#fffdf8] p-1.5 sm:h-[clamp(215px,27.5dvh,290px)]">
       <span className="pointer-events-none absolute -left-1.5 -top-1 h-3 w-8 -rotate-45 rounded-sm" style={{ background: rd.mat.tape }} />
       <span className="pointer-events-none absolute -right-1.5 -top-1 h-3 w-8 rotate-45 rounded-sm" style={{ background: rd.mat.tape }} />
       <span className="pointer-events-none absolute -bottom-1 -left-1.5 h-3 w-8 rotate-45 rounded-sm" style={{ background: rd.mat.tape }} />
@@ -1020,6 +1046,14 @@ export function App() {
         <div className="sticker-tag shrink-0 whitespace-nowrap rounded-xl bg-[#ffd84d] px-2 py-0.5 text-center lg:rounded-2xl lg:px-5 lg:py-1.5">
             <div className="whitespace-nowrap text-[9px] font-black text-[#6b4a1b] lg:text-[10px]"><span className="lg:hidden">小金库</span><span className="hidden lg:inline">我的小金库</span></div>
             <div className="tabular whitespace-nowrap text-lg font-black leading-tight lg:text-2xl">¥{fmtCN(displayCash)}</div>
+          </div>
+          <div
+            data-header-fame="true"
+            className="sticker-tag hidden shrink-0 whitespace-nowrap rounded-2xl bg-[#ffe4d6] px-4 py-1.5 text-center xl:block"
+            title={`当前人气档位：${fp.tier.title}（${fp.tier.unlockText}）${fp.next ? `；下一档「${fp.next.title}」还需 ${Math.max(0, fp.next.need - fp.cur)} 人气` : ''}`}
+          >
+            <div className="text-[10px] font-black text-[#b83a2a]">🔥 直播间人气 · Lv.{fp.idx}</div>
+            <div className="tabular text-xl font-black leading-tight text-[#e8503a]">{fmtCN(fp.cur)}</div>
           </div>
           {totalPS > 0.05 && (
             <div className="sticker-tag hidden rounded-2xl bg-[#bfead7] px-4 py-2 text-center lg:block" title="每秒挂机进账（含展柜租金与机器接单估算）">
@@ -1176,8 +1210,39 @@ export function App() {
 
         {/* 中栏：顾客小票 + 暖木桌面大舞台 */}
         <main className="order-1 flex w-full max-w-[720px] min-w-0 flex-col items-center justify-between gap-2 xl:order-none xl:min-h-0 xl:w-auto xl:max-w-none xl:flex-1 xl:overflow-hidden">
-          {/* 顶部：当前顾客订单小票 + 直播间 LIVE 角标 */}
-          <div className="w-full max-w-[860px] shrink-0">
+          {/* 顶部：直播间人气条（管单量与单质量） + 当前顾客订单小票 */}
+          <div className="w-full max-w-[860px] shrink-0 space-y-1.5">
+            <div
+              data-fame-bar="true"
+              className="sticker-panel flex flex-wrap items-center gap-x-2.5 gap-y-0.5 rounded-2xl bg-[#fff6e8] px-2.5 py-1 sm:px-3"
+              title={`人气来源：拆出高货自动上展示架涨人气（SR +${FAME_PER_RARITY.SR} / 离谱款 +${FAME_PER_RARITY.M} / 小隐藏 +${FAME_PER_RARITY.SP} / 大隐藏 +${FAME_PER_RARITY.SE}）。${fp.tier.title}权益：${fp.tier.unlockText}${fp.next ? `；再涨 ${fp.next.need - fp.cur} 人气升「${fp.next.title}」` : ''}`}
+            >
+              <div className="flex shrink-0 items-center gap-1.5 text-xs font-black">
+                <span className="rounded-lg border border-[#3b2a1e] bg-[#ff8a5b] px-1.5 py-0.5 text-[11px] text-[#3b2a1e]">🔥 人气 Lv.{fp.idx}</span>
+                <span className="text-[#3b2a1e]">{fp.tier.title}</span>
+                <span className="tabular text-[#e8503a]">{fmtCN(fp.cur)}</span>
+              </div>
+              <div className="min-w-[70px] flex-1">
+                <div className="h-2.5 overflow-hidden rounded-full border border-[#3b2a1e] bg-white">
+                  <div className="h-full rounded-full bg-gradient-to-r from-[#ff9a3c] to-[#e8503a] transition-all duration-300" style={{ width: `${fp.pct}%` }} />
+                </div>
+                <div className="mt-0.5 flex items-center justify-between gap-2 text-[9px] font-bold text-[#7d6b58]">
+                  <span className="shrink-0">{fp.next ? `进度 ${fp.into}/${fp.span} · 差 ${fmtCN(Math.max(0, fp.next.need - fp.cur))}` : '已达最高档'}</span>
+                  <span className="truncate text-[#b83a2a]" title={fp.next ? fp.next.unlockText : ''}>{fp.next ? `下档：${fp.next.unlockText}` : 'MAX'}</span>
+                </div>
+              </div>
+              <div className="hidden shrink-0 items-center gap-2 text-[10px] font-black text-[#5b4329] sm:flex">
+                <span className="rounded bg-white/85 px-1.5 py-0.5" title="人气控制单量：排队人数、交接速度与每单加购袋上限">单量：排{fp.tier.queueCap}人·交接{(fp.tier.restMs / 1000).toFixed(1)}s</span>
+                <span className="rounded bg-white/85 px-1.5 py-0.5" title="人气控制单质量：更大套餐与小费比例">小费+{Math.round(fp.tier.tipAdd * 100)}%</span>
+              </div>
+              <button
+                onClick={() => setShowRoute(true)}
+                className="sticker-btn-cream shrink-0 rounded-lg px-2 py-0.5 text-[10px] font-black"
+                title="查看人气与赚钱逻辑说明"
+              >
+                规则
+              </button>
+            </div>
             <AnimatePresence mode="wait">
               {curOrder ? (
                 <motion.div
@@ -1309,11 +1374,13 @@ export function App() {
                           <span>「{summary.customerName}」的包裹已打包寄出！</span>
                         </div>
                         <div className="mt-0.5 text-[11px] font-bold text-[#2b6b4f]">
-                          底金 ¥{fmtCN(summary.baseFee)} + 提成 ¥{fmtCN(summary.pairCash)} + 高货展示奖 ¥{fmtCN(summary.showcaseBonus || 0)} + 小费杂项 ¥{fmtCN(summary.tip + summary.leftover)}（共 {summary.bags} 袋）
+                          套餐底金 ¥{fmtCN(summary.baseFee)} + 碰对提成 ¥{fmtCN(summary.pairCash)} + 小费杂项 ¥{fmtCN(summary.tip + summary.leftover)}（共拆 {summary.bags} 袋）
+
+                          <span className="ml-1.5 inline-block rounded border border-[#e8503a] bg-[#fff4cc] px-1.5 py-0 text-[10px] font-black text-[#e8503a]">🔥 本单高货涨人气 +{fmtCN(summary.fameGained || 0)}</span>
                         </div>
                         {(summary.showcaseIds || []).length > 0 && (
                           <div className="mt-1 flex items-center gap-1">
-                            <span className="text-[10px] font-black text-[#1d5c43]">📸 本单高货发货照：</span>
+                            <span className="text-[10px] font-black text-[#1d5c43]">📸 高货已发走（已转为展示人气）：</span>
                             {summary.showcaseIds.slice(0, 6).map((id, idx) => (
                               <span key={`${id}-${idx}`} className="flex h-7 w-7 items-center justify-center rounded-md border border-[#3b2a1e] bg-white/80">
                                 <img src={incImgUrl(id)} alt="" className="h-6 w-6 object-contain" />
@@ -1538,7 +1605,7 @@ export function App() {
                   </div>
 
                   <div className="mt-1 shrink-0 rounded bg-white/80 px-1 py-0.5 text-center text-[9px] font-black leading-tight text-[#7d6b58]">
-                    高货 {s.showcase?.length || 0} 件 · 奖 <span className="text-[#d97706]">¥{fmtCN(showcaseBonusEst)}</span>
+                    高货 {s.showcase?.length || 0} 件 · <span className="text-[#e8503a]">人气 +{curOrder?.fameGainedInOrder || 0}</span>
                   </div>
                 </div>
               </div>
@@ -1695,7 +1762,7 @@ export function App() {
       <div className="pointer-events-none fixed left-1/2 z-[90] w-full max-w-xl -translate-x-1/2 px-4" style={{ top: isDesktop ? 72 : s.tutorialDone ? 58 : 182 }}>
         <AnimatePresence>
           {banner && (
-            <motion.div key={banner.id} initial={{ y: -20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ opacity: 0 }} className={`sticker-tag whitespace-nowrap overflow-hidden text-ellipsis rounded-2xl px-4 py-2 text-center text-sm font-black ${banner.tone === 'green' ? 'bg-[#2cb67d] text-white' : banner.tone === 'coral' ? 'bg-[#e8503a] text-white' : 'bg-[#ffd84d] text-[#3b2a1e]'}`}>
+            <motion.div key={banner.id} initial={{ y: -20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ opacity: 0 }} className={`sticker-tag mx-auto block w-fit max-w-[min(92vw,520px)] whitespace-normal rounded-2xl px-4 py-2 text-center text-xs leading-snug sm:text-sm font-black ${banner.tone === 'green' ? 'bg-[#2cb67d] text-white' : banner.tone === 'coral' ? 'bg-[#e8503a] text-white' : 'bg-[#ffd84d] text-[#3b2a1e]'}`}>
               {banner.text}
             </motion.div>
           )}
@@ -1867,11 +1934,11 @@ export function App() {
                 <h3 className="text-base font-black">📌 一分钟搞懂「顾客排单对对碰」</h3>
                 <button onClick={() => setShowRoute(false)} className="sticker-btn h-8 w-8 rounded-lg">×</button>
               </div>
-              <p className="mt-3">1️⃣ <b>顾客排单点系列</b>：每位客人会从你已解锁的系列里<b>随机点一个系列</b>（小票上的彩色标签就是他点的系列！），买一个套餐（如「拍 1 拆 8」）并<b>许愿一种衬卡色</b>。袋价越高的系列，这单报酬越丰厚！</p>
-              <p className="mt-2">2️⃣ <b>核心循环：碰一对，加拆 1 袋！</b>把两只<b>同衬卡底色</b>的公仔碰掉（拖一起或点两只）→ 小票上的「待拆盲袋」立刻 <b>+1 袋</b> → 继续把这些袋子拆出来摆上桌接着碰！直到<b>待拆袋清零且桌上没有同色对子</b>，才结单发货给客人！</p>
-              <p className="mt-2">3️⃣ <b>三种加袋来源（共用每单额度池）</b>：碰一对 <b>+1 袋</b>、拆中客人许愿色 <b>+1 袋</b>、桌面碰光「清台」<b>+3 袋</b>。每单有「加拆上限」（例如拍 1 拆 8 最多加拆 16 袋，一单封顶 24 袋）：所以非酋可能只拆 10 袋，欧皇能连碰连拆滚到 20 多袋！额度用完后再碰只给提成，不再加袋。</p>
-              <p className="mt-2">4️⃣ <b>牌型奖励</b>：只有<b>同底色</b>才能碰（异色再像也不能碰）；同底色且是<b>同一款公仔</b>（紫框提示）提成 ×1.8；横/竖/斜<b>连续 3 格同底色</b>触发<b>三连大满贯</b>：一次消 3 只、<b>加拆 2 袋</b>、高倍提成还加本单小费！</p>
-              <p className="mt-2">5️⃣ <b>钱与放置</b>：碰对提成和小费先记在小票上，结单发货时一次性打进小金库。买「配对机械手」自动帮你碰对加拆，买「自动拆袋机」自动把队列里的袋子拆开上桌，完全挂机看对碰！</p>
+              <p className="mt-3">1️⃣ <b>钱是怎么赚的？（一眼看懂）</b>：顾客买套餐点系列（如「拍 1 拆 8」森林货盘），你拆袋、碰对，直到<b>待拆袋清零且桌上没有同底色对子</b>就自动打包发货收钱！每单收入 = <b>套餐底金</b>（袋数 × 袋价）+ <b>碰对提成</b> + <b>人气小费</b>，小票上的「本单预计收入」会实时跳动上涨。</p>
+              <p className="mt-2">2️⃣ <b>隐藏款 / 高货有什么用？（涨人气！）</b>：SR、离谱款、小隐藏、大隐藏拆出来会<b>自动摆上镜头展示架</b>给观众看（不占对碰位置），观众围观直接涨<b>人气值</b>：<b>小隐藏 +32、大隐藏 +180</b>（SR +3、怪款 +2）。高货不再单独发一笔糊涂现金，而是全部变成直播间的人气！</p>
+              <p className="mt-2">3️⃣ <b>人气值管什么？（单量 + 单质量！）</b>：人气升到新档位会实实在在改变后面的订单——<b>单量</b>：排队顾客从 3 人涨到 6 人、交接速度加快、每单加购袋上限变高；<b>单的质量</b>：逐步解锁 <b>17 袋加量 → 淘汰 6 袋小穷单 → 30 袋豪单 → 45 袋端箱</b>，人气小费还会越来越高！看小票上方「🔥 人气条」就知道下一档解锁什么。</p>
+              <p className="mt-2">4️⃣ <b>核心循环：碰一对，加拆 1 袋！</b>只有<b>同衬卡底色</b>的两只才能碰（拖一起或点两只），碰一对立刻<b>加拆 1 袋</b>回队列；拆中客人许愿色也 <b>+1 袋</b>、桌面碰光「清台」<b>+3 袋</b>（都受每单「加袋上限」封顶，人气越高上限越宽）。</p>
+              <p className="mt-2">5️⃣ <b>牌型与放置</b>：同底色同款公仔提成 <b>×1.6</b>；横/竖/斜连续 3 格同底色触发<b>三连大满贯</b>（一次消 3 只、<b>加拆 2 袋</b>、高倍提成还加小费）。买「配对机械手」自动碰对，买「自动拆袋机」自动拆袋，轻松挂机！</p>
               <button onClick={() => setShowRoute(false)} className="sticker-btn-coral mt-4 w-full rounded-xl py-2 font-black">明白啦！</button>
             </div>
           </div>
@@ -1899,13 +1966,13 @@ export function App() {
           <div className="sticker-panel w-full max-w-sm rounded-3xl bg-[#fff8f9] p-6 text-center">
             <h3 className="text-lg font-black">🏪 连锁分店扩张</h3>
             <p className="mt-2 text-xs font-bold text-[#6b5135]">目前已开 {s.branches} 家分店 · 全场所有收益倍率 <b className="text-[#e8503a]">×{bMult}</b></p>
-            <p className="mt-1 text-xs font-bold text-[#7d6b58]">开下一家分店全场永久 ×2！图鉴、装修、升级全部保留。</p>
+            <p className="mt-1 text-xs font-bold text-[#7d6b58]">开下一家分店全店收益永久再 +80%！图鉴、装修、升级全部保留。</p>
             <button
               disabled={s.cash < bCost}
-              onClick={() => { if (buyBranch(sRef.current)) { liveSfx.se(); showBanner(`🏪 第 ${sRef.current.branches} 家分店开业！全场收益 ×2！`, 'gold'); commit(); setBranchOpen(false); } }}
+              onClick={() => { if (buyBranch(sRef.current)) { liveSfx.se(); showBanner(`🏪 第 ${sRef.current.branches} 家分店开业！全店收益再 +80%！`, 'gold'); commit(); setBranchOpen(false); } }}
               className={`mt-4 w-full rounded-2xl py-2.5 text-sm font-black ${s.cash >= bCost ? 'sticker-btn-coral' : 'sticker-btn'}`}
             >
-              开下一家（倍率→×{bMult * 2}）· ¥{fmtCN(bCost)}
+              开下一家（总倍率 ×{(bMult + 0.8).toFixed(1)}）· ¥{fmtCN(bCost)}
             </button>
             <button onClick={() => setBranchOpen(false)} className="sticker-btn mt-2 w-full rounded-xl py-2 text-xs font-black">关闭</button>
           </div>
@@ -1927,7 +1994,7 @@ export function App() {
             ? { title: '同色碰对加拆', body: '把【相同衬卡底色】的两只拖到一起碰掉（或点第一只再点同色那只）！碰一对就会【加拆 1 袋】新盲袋！', targetSelector: `[data-slot="${fp[0]}"]`, extraSelectors: [`[data-slot="${fp[1]}"]`] }
             : { title: '凑出同色对子', body: '桌上还没有同底色对子，再点下方按钮拆几袋，有对子后碰掉它！', targetSelector: '[data-main-action="spawn"]' };
         } else if (tutorialStep === 2) {
-          guideMap[2] = { title: '镜头展示架', body: '拆到 SR、隐藏款或离谱高货会自动摆上这个展示架，不会被碰掉！结单时一起发货，还给你一笔高货展示奖。', targetSelector: '[data-showcase-rack]', showNextButton: true, nextLabel: '知道啦 →' };
+          guideMap[2] = { title: '高货上展示架涨人气', body: '拆出 SR、隐藏款或怪款会自动摆上展示架给观众看，不会被碰掉！高货直接【涨人气】（小隐藏+32、大隐藏+180），人气越高后面的顾客越下大单、打赏越多！', targetSelector: '[data-showcase-rack]', showNextButton: true, nextLabel: '知道啦 →' };
         } else if (tutorialStep === 3) {
           const fp3 = findPairOnBoard(s);
           if (fp3) {
@@ -1940,7 +2007,7 @@ export function App() {
         } else if (tutorialStep === 4) {
           guideMap[4] = { title: '买升级晋升主播', body: '左栏升级工坊开张啦！点这里买下【配对机械手】帮你自动碰对。左栏主播等级靠买升级晋升，能解锁更多系统！', targetSelector: '[data-tut-buy-pairer]', placement: 'right' };
         } else {
-          guideMap[5] = { title: '', body: '上岗成功！记住三件事：①碰同底色加袋赚钱；②高货自动上展示架；③多买升级晋升主播等级解锁新系统。现在正式营业吧！', placement: 'center', showNextButton: true, nextLabel: '开始正式营业！' };
+          guideMap[5] = { title: '', body: '上岗成功！记住赚钱闭环：①拆隐藏高货涨人气；②人气越高大单越多、排队越长、小费越阔；③碰同底色加袋，结单统一收款！现在正式营业吧！', placement: 'center', showNextButton: true, nextLabel: '开始正式营业！' };
         }
         const gv = guideMap[tutorialStep] || guideMap[5];
         return (

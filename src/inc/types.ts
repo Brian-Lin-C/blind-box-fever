@@ -53,8 +53,9 @@ export interface CustomerOrder {
   spInOrder: number;
   seInOrder: number;
   lastActionAt: number; // 上次拆袋/碰对时间戳（用于结单前留缓冲）
-  rareRarities: string[]; // 本单拆出的高货稀有度列表（SR/SP/SE/M），结单算高货展示服务费
+  rareRarities: string[]; // 本单拆出的高货稀有度列表（SR/SP/SE/M），用于统计本单高货件数
   rareIds: string[]; // 本单拆出的高货 id 列表（用于结单展示合影）
+  fameGainedInOrder: number; // 本单已拆出的高货累计带来的人气值
 }
 
 export interface OrderSummary {
@@ -65,7 +66,8 @@ export interface OrderSummary {
   pairCash: number;
   tip: number;
   leftover: number;
-  showcaseBonus: number; // 镜头展示架高货服务费奖励（已包含在 total 内）
+  showcaseBonus: number; // 废弃兼容字段（新机制高货改涨人气，不再直接发现金奖，恒为 0）
+  fameGained: number; // 本单高货带来的人气值增量（结单小票重点展示）
   showcaseCount: number; // 本单拆出的高货件数
   showcaseIds: string[]; // 本单高货 id（最多记录前 12 件用于发货小票合影）
   critMult: number; // 金主打赏暴击倍率（未暴击为 1）
@@ -88,6 +90,7 @@ export interface ShowcaseItem {
 export interface IncState {
   version: number;
   cash: number;
+  fame: number; // 直播间人气值（拆出隐藏/高货获得，只增不减，决定单量与单质量）
   totalEarned: number;
   lifetimeBags: number;
   pairCount: number;
@@ -137,6 +140,8 @@ export interface SpawnResult {
   color: number;
   qIdx: number;
   wishHit?: boolean; // 是否拆中本单许愿衬卡色
+  fameGain?: number; // 本次高货带来的人气值（普通款为 0）
+  fameTierUpTitle?: string; // 若本次涨人气触发人气档位晋升，填入新档位称号
   onShowcase?: boolean; // 是否作为高货摆上了镜头展示架（不占用垫纸格子）
   bonusAdded?: number; // 本次实际加拆了几袋进本单
   outOfQueue?: boolean; // 本单袋子已拆完

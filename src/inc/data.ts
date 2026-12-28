@@ -27,11 +27,11 @@ export interface IncSeriesMeta {
 
 export const INC_SERIES: IncSeriesMeta[] = [
   { id: 'forest', name: '森林茶会', short: '森林', packPrice: 10, unlockCost: 0, accent: '#34d399', tagline: '奶油薄荷 · 软萌下午茶' },
-  { id: 'ocean', name: '深海果冻', short: '深海', packPrice: 40, unlockCost: 5800, accent: '#38bdf8', tagline: '半透果冻珠光 · Q弹海灵' },
-  { id: 'sweet', name: '甜心烘焙坊', short: '甜心', packPrice: 160, unlockCost: 85000, accent: '#f472b6', tagline: '草莓糖霜 · 甜心烘焙' },
-  { id: 'magma', name: '暗黑机甲', short: '机甲', packPrice: 700, unlockCost: 1900000, accent: '#f43f5e', tagline: '黑金装甲 · 硬核帅萌' },
-  { id: 'astral', name: '星界神话', short: '星界', packPrice: 3000, unlockCost: 24500000, accent: '#c084fc', tagline: '紫金水晶 · 神话星辉' },
-  { id: 'cyber', name: '赛博霓虹', short: '赛博', packPrice: 15000, unlockCost: 165000000, accent: '#22d3ee', tagline: '霓虹夜光 · 赛博潮玩' },
+  { id: 'ocean', name: '深海果冻', short: '深海', packPrice: 40, unlockCost: 3200, accent: '#38bdf8', tagline: '半透果冻珠光 · Q弹海灵' },
+  { id: 'sweet', name: '甜心烘焙坊', short: '甜心', packPrice: 160, unlockCost: 80000, accent: '#f472b6', tagline: '草莓糖霜 · 甜心烘焙' },
+  { id: 'magma', name: '暗黑机甲', short: '机甲', packPrice: 700, unlockCost: 1800000, accent: '#f43f5e', tagline: '黑金装甲 · 硬核帅萌' },
+  { id: 'astral', name: '星界神话', short: '星界', packPrice: 3000, unlockCost: 18000000, accent: '#c084fc', tagline: '紫金水晶 · 神话星辉' },
+  { id: 'cyber', name: '赛博霓虹', short: '赛博', packPrice: 15000, unlockCost: 150000000, accent: '#22d3ee', tagline: '霓虹夜光 · 赛博潮玩' },
 ];
 export const INC_SERIES_MAP: Record<SeriesId, IncSeriesMeta> = Object.fromEntries(INC_SERIES.map((s) => [s.id, s])) as Record<SeriesId, IncSeriesMeta>;
 
@@ -133,6 +133,31 @@ export const ORDER_TIERS = [
   { name: '加量套餐', bags: 17, feeMult: 1.26 },
   { name: '豪横大单', bags: 30, feeMult: 1.44 },
   { name: '端箱大单', bags: 45, feeMult: 1.62 },
+];
+
+/** 人气档位：拆出隐藏/高货涨人气 → 人气决定单量（交接速度/排队人数/加购额度）与单的质量（套餐档次权重 + 小费加成） */
+export interface FameTier {
+  tier: number;
+  title: string;
+  need: number; // 累计人气门槛
+  restMs: number; // 结单交接等待（同时也是小票完整展示时间，>=3.2s 保证看得清）
+  queueCap: number; // 排队顾客预览人数上限（单量直观体现）
+  capMult: number; // 每单加袋额度倍率
+  tipAdd: number; // 人气小费比例加成
+  weights: number[]; // [6袋, 8袋, 17袋, 30袋, 45袋] 套餐权重
+  unlockText: string; // 本档核心变化说明
+}
+
+export const FAME_TIERS: FameTier[] = [
+  { tier: 0, title: '冷启动直播间', need: 0, restMs: 5000, queueCap: 3, capMult: 1.0, tipAdd: 0, weights: [35, 65, 0, 0, 0], unlockText: '拆出高货与隐藏款可涨人气' },
+  { tier: 1, title: '小有名气', need: 80, restMs: 4600, queueCap: 4, capMult: 1.05, tipAdd: 0.05, weights: [25, 65, 10, 0, 0], unlockText: '排队增至 4 人 · 小费 +5%' },
+  { tier: 2, title: '初露锋芒', need: 260, restMs: 4200, queueCap: 4, capMult: 1.1, tipAdd: 0.1, weights: [15, 55, 30, 0, 0], unlockText: '解锁 17 袋加量套餐！' },
+  { tier: 3, title: '人气主播', need: 650, restMs: 3900, queueCap: 5, capMult: 1.15, tipAdd: 0.16, weights: [0, 55, 45, 0, 0], unlockText: '淘汰 6 袋小单！排队 5 人' },
+  { tier: 4, title: '热门推荐', need: 1500, restMs: 3700, queueCap: 5, capMult: 1.2, tipAdd: 0.24, weights: [0, 40, 45, 15, 0], unlockText: '解锁 30 袋豪横大单！' },
+  { tier: 5, title: '榜单常客', need: 3200, restMs: 3500, queueCap: 5, capMult: 1.25, tipAdd: 0.32, weights: [0, 25, 45, 27, 3], unlockText: '大单占比提升 · 小费 +32%' },
+  { tier: 6, title: '全站爆款', need: 6500, restMs: 3400, queueCap: 6, capMult: 1.3, tipAdd: 0.42, weights: [0, 12, 40, 34, 14], unlockText: '解锁 45 袋端箱！排队 6 人' },
+  { tier: 7, title: '顶流直播间', need: 12000, restMs: 3300, queueCap: 6, capMult: 1.35, tipAdd: 0.52, weights: [0, 0, 30, 45, 25], unlockText: '淘汰 8 袋小单！全是加量单' },
+  { tier: 8, title: '传奇带货王', need: 22000, restMs: 3200, queueCap: 6, capMult: 1.4, tipAdd: 0.65, weights: [0, 0, 14, 44, 42], unlockText: '顶流豪华订单结构拉满' },
 ];
 
 export const CUSTOMER_POOL: { name: string; avatar: string }[] = [
