@@ -7,11 +7,18 @@ export interface ToyRecord {
   bestQ: number; // 0..4 历史最佳品相
 }
 
-export type UpgradeKey = 'auto' | 'profit' | 'shelfEff' | 'slot' | 'luck';
+export type UpgradeKey = 'auto' | 'pairer' | 'profit' | 'shelfEff' | 'slot' | 'luck';
 
-export interface IncSettings {
-  soundOn: boolean;
-  showHiddenModal: boolean; // 出小/大隐藏是否弹全屏（默认关，轻量金光横幅不打断挂机）
+export interface BoardToy {
+  uid: number;
+  slot: number; // 0..11
+  id: string;
+  name: string;
+  color: number; // 0..7
+  isMeme: boolean;
+  rarity: string;
+  qIdx: number;
+  star: number; // 出生快照星级（仅卡片装饰）
 }
 
 export interface IncState {
@@ -19,38 +26,51 @@ export interface IncState {
   cash: number;
   totalEarned: number;
   lifetimeBags: number;
-  autoLv: number; // 0=未买自动机；>=1 机器速度等级
-  profitLv: number; // 回收议价等级
-  shelfEffLv: number; // 展柜装修效率等级
+  pairCount: number; // 累计配对发货次数
+  autoLv: number; // 自动拆盒机等级（往桌上放袋速度）
+  pairerLv: number; // 自动配对机械手技能等级（配对间隔）
+  profitLv: number; // 回收议价（收益倍率）
+  shelfEffLv: number; // 展柜装修效率
   slotLv: number; // 展柜容量等级
-  luckLv: number; // 欧气品控等级
-  branches: number; // 已额外开的分店数（每店全场收益 ×2）
-  seriesId: SeriesId; // 当前挂机货盘
+  luckLv: number; // 欧气品控
+  branches: number; // 已开分店数（每家全场收益 ×2）
+  seriesId: SeriesId; // 当前生产货盘
   unlocked: SeriesId[]; // 已解锁货盘
-  toys: Record<string, ToyRecord>; // 图鉴/收录池（与图鉴弹窗通用）
+  toys: Record<string, ToyRecord>; // 图鉴收藏（与图鉴组件通用）
   decorOwned: string[];
-  milestonesClaimed: string[]; // 已领取的经营里程碑 id
-  board: { uid: number; id: string; name: string; color: number; isMeme: boolean; rarity: string; qIdx: number }[]; // 桌上九宫格展示
+  milestonesClaimed: string[];
+  board: (BoardToy | null)[]; // 桌面 12 格（固定长度 12）
   pitySe: number;
   nextUid: number;
   lastSavedAt: number;
-  stats: { srCount: number; seCount: number; spCount: number; memeCount: number; pairCount: number; star5Count: number };
-  settings: IncSettings;
+  stats: { seCount: number; spCount: number; memeCount: number; star5Count: number };
+  settings: { soundOn: boolean; showHiddenModal: boolean };
 }
 
-export interface RipOutcome {
+export interface SpawnResult {
+  placed: boolean; // 是否成功摆上桌面（桌面满则自动甩卖）
+  slotIndex: number; // 若摆上则为格位下标
+  item?: BoardToy;
+  cashGain: number; // 本袋出货获得的钱（基础出货金或溢出甩卖金）
+  pairableSlot?: number; // 若桌上有同色伙伴，返回一个伙伴格位（用于提示玩家！）
+  rarity: string;
+  isNew: boolean;
+  isMeme: boolean;
   id: string;
   name: string;
   color: number;
-  isMeme: boolean;
-  memeGroup?: number;
-  rarity: 'N' | 'R' | 'SR' | 'SP' | 'SE' | 'M';
   qIdx: number;
-  pairWith?: { uid: number; cellIndex: number; id: string }[]; // 被碰掉的已有格子信息
-  pairBonus: number; // 对碰奖金
-  baseIncome: number; // 该袋拆出净利润（含对碰奖前）
-  totalGain: number; // 本袋总金币净增
-  shardGain: number; // 重复转化碎片（仅重复给；首只也少量给）
-  starUp: boolean;
-  isNew: boolean; // 是否首次点亮图鉴
+}
+
+export interface PairResult {
+  ok: boolean;
+  reason?: string;
+  slotA: number;
+  slotB: number;
+  idA: string;
+  idB: string;
+  name: string;
+  color: number;
+  reward: number; // 配对发货总奖金
+  combo: number; // 当前连配层数
 }
