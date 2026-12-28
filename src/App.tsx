@@ -338,7 +338,7 @@ export function App() {
             setSelectedSlot(null);
             commit();
           } else {
-            pushFloat('要同底色或同款才能碰哦', '#e8503a', 50, 28, true);
+            pushFloat('底色不同不能碰哦，找同底色的！', '#e8503a', 50, 28, true);
           }
         }
         setDragVisual(null);
@@ -441,20 +441,16 @@ export function App() {
   // 判断某 slot 是否与选中/拖拽项构成三连、同款或同色关系
   const relationWith = (source: { id: string; color: number } | null, targetSlot: number): 'triple' | 'same' | 'color' | null => {
     const target = s.board[targetSlot];
-    if (!source || !target || !canPairItems(source, target)) return null;
-    if (source.color === target.color) {
-      for (const line of BOARD_LINES) {
-        // 若 source 在桌上的某个位置（拖拽或选中）与 target 及第三格构成同底色直线
-        const srcSlots: number[] = dragItem && source === dragItem && dragVisual ? [dragVisual.fromSlot] : selectedSlot !== null ? [selectedSlot] : [];
-        const thirdSlots = line.filter((x) => x !== targetSlot && !srcSlots.includes(x));
-        if (srcSlots.length === 1 && line.includes(srcSlots[0]) && line.includes(targetSlot) && thirdSlots.length === 1) {
-          const tc = s.board[thirdSlots[0]];
-          if (tc && tc.color === source.color) return 'triple';
-        }
+    if (!source || !target || !canPairItems(source, target)) return null; // 异色一律不可配
+    for (const line of BOARD_LINES) {
+      const srcSlots: number[] = dragItem && source === dragItem && dragVisual ? [dragVisual.fromSlot] : selectedSlot !== null ? [selectedSlot] : [];
+      const thirdSlots = line.filter((x) => x !== targetSlot && !srcSlots.includes(x));
+      if (srcSlots.length === 1 && line.includes(srcSlots[0]) && line.includes(targetSlot) && thirdSlots.length === 1) {
+        const tc = s.board[thirdSlots[0]];
+        if (tc && tc.color === source.color) return 'triple';
       }
-      return 'color';
     }
-    return 'same';
+    return target.id === source.id ? 'same' : 'color'; // 同色且同款 = 1.8倍紫框幸运对
   };
 
   // 听牌提示：线上已有 2 只同底色、第 3 格为空 -> 提示「三连位」
@@ -476,9 +472,9 @@ export function App() {
   if (s.ordersDone < 5) {
     if (!curOrder) guideText = '📦 太棒啦！刚才那一单已经打包寄走，马上迎接下一位顾客～';
     else if (curOrder.queue > 0 && boardCount === 0) guideText = `👉 第 1 步：点下方红色大按钮【拆盲袋】，把 ${curOrder.customerName} 买的盲袋拆到桌上！`;
-    else if (curOrder.queue > 0 && hasPairOnBoard) guideText = `👉 桌上有可碰的对子！把【同底色】或【同款公仔】拖一起碰掉（或点两只）！`;
+    else if (curOrder.queue > 0 && hasPairOnBoard) guideText = `👉 桌上有【同衬卡底色】的两只公仔！把它们拖一起碰掉（或点第一只再点同色那只）！`;
     else if (curOrder.queue > 0) guideText = `继续点【拆盲袋】！拆中客人的许愿色（${INC_COLORS[curOrder.wishColor].name}）会额外加拆 1 袋～`;
-    else if (hasPairOnBoard) guideText = '本单袋拆完啦！把桌上同底色或同款的两只碰掉就能结单（买「配对机械手」自动碰）！';
+    else if (hasPairOnBoard) guideText = '本单袋拆完啦！把桌上同底色的两只碰掉就能结单（买「配对机械手」自动碰）！';
   }
 
   const hintFlashing = Date.now() < pairHintUntil;
@@ -488,7 +484,7 @@ export function App() {
     if (!hasPairOnBoard) return;
     setPairHintUntil(Date.now() + 1800);
     liveSfx.click();
-    pushFloat('👉 把相同衬卡底色的两只碰一起！', '#1f7a52', 50, 28, true);
+    pushFloat('👉 只有相同衬卡底色的两只才能碰一起！', '#1f7a52', 50, 28, true);
   };
 
   const bgUrl = `${import.meta.env.BASE_URL}art/misc/toy_shop_scene.webp`;
@@ -792,7 +788,7 @@ export function App() {
             <div data-wood-mat="true" style={{ height: 'clamp(258px, calc(100vh - 326px), 436px)' }} className="wood-mat relative flex min-h-0 flex-1 max-w-[640px] flex-col overflow-hidden rounded-[1.8rem] p-2.5 sm:p-3">
               {/* 新手动态引导条 / 规则一句话 */}
               <div className={`mb-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border-2 border-[#3b2a1e] px-3 py-1 text-[11px] font-black ${guideText ? 'bg-[#fff4cc]' : 'bg-[#ffd84d]'}`}>
-                <span data-guide-banner="true">{guideText || '📌 同底色碰 · 同款碰(×1.8) · 同底色3只连成横/竖/斜一线碰出大满贯！'}</span>
+                <span data-guide-banner="true">{guideText || '📌 同衬卡底色才能碰 · 同色且同款×1.8 · 同底色3只连成横/竖/斜一线大满贯！'}</span>
                 {s.ordersDone >= 5 && curOrder && curOrder.pairs >= 3 && (
                   <span className="sticker-tag rounded-lg bg-[#e8503a] px-2 py-0.5 text-[11px] text-white">本单已碰 {curOrder.pairs} 次</span>
                 )}
@@ -875,7 +871,7 @@ export function App() {
                           style={{ background: INC_COLORS[b.color].bg, borderColor: INC_COLORS[b.color].border }}
                           data-card-color={b.color}
                           className="toy-sticker-card relative flex h-full w-full cursor-grab flex-col justify-between overflow-hidden rounded-xl p-1 active:cursor-grabbing"
-                          title={`${b.name}（垫在${INC_COLORS[b.color].name}衬卡上）—— 拖到相同衬卡底色的公仔身上配对！`}
+                          title={`${b.name}（垫在${INC_COLORS[b.color].name}衬卡上）—— 只有相同衬卡底色的公仔才能配对！`}
                         >
                           {/* 左上：许愿色小星星 / 右：稀有度 */}
                           {curOrder && b.color === curOrder.wishColor && (
@@ -988,7 +984,7 @@ export function App() {
               <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-[#6b5135]">
                 <span>桌上 {boardCount}/12 只 · {curOrder ? `本单剩 ${curOrder.queue} 袋` : '正在换顾客'} · 拖不动也能点两只</span>
                 <span className="rounded-lg border border-[#d8c7ad] bg-[#fffaf0] px-2 py-0.5 text-[10px] font-black text-[#7d6b58]">
-                  {hasPairOnBoard ? '有对子可碰 · 同底色/同款' : s.pairerLv > 0 ? '🦾 机械手值守中' : '手动拖同底色/同款'}
+                  {hasPairOnBoard ? '有对子可碰 · 同底色配对' : s.pairerLv > 0 ? '🦾 机械手值守中' : '手动拖同底色配对'}
                 </span>
               </div>
             </div>
@@ -1027,7 +1023,7 @@ export function App() {
                   {hasPairOnBoard ? '🖐 本单袋已拆完！去碰掉桌上剩余对子' : '🎁 正在给客人打包发货…'}
                 </div>
                 <div className={`text-[11px] font-bold ${hasPairOnBoard ? 'text-[#6b4a1b]' : 'text-[#e6fff3]'}`}>
-                  {hasPairOnBoard ? '（点我高亮对子位置）同底色或同款可碰 · 买「配对机械手」自动碰' : '结单报酬马上到账，下一位顾客马上入座！'}
+                  {hasPairOnBoard ? '（点我高亮对子位置）只有同底色能碰 · 买「配对机械手」自动碰' : '结单报酬马上到账，下一位顾客马上入座！'}
                 </div>
               </button>
             ) : (
@@ -1256,7 +1252,7 @@ export function App() {
                 <button onClick={() => setShowRoute(false)} className="sticker-btn h-8 w-8 rounded-lg">×</button>
               </div>
               <p className="mt-3">1️⃣ <b>顾客排单</b>：每位客人买一组盲袋套餐（如拍 1 拆 8），并<b>许愿一种衬卡色</b>。小票上随时看得到他还剩几袋没拆、后面还有谁在排队。</p>
-              <p className="mt-2">2️⃣ <b>三种碰法</b>：① <b>同色碰</b>——底色相同的两只碰；② <b>同款碰</b>——<b>长得一样的同款公仔</b>哪怕底色不同也能碰，提成 ×1.8！</p>
+              <p className="mt-2">2️⃣ <b>底色铁律 + 同款好运</b>：只有<b>衬卡底色相同</b>的两只才能碰（底色不同绝对不能碰！）；如果两只底色相同、还刚好是<b>同一款公仔</b>（选中时亮紫框），触发<b>同款好运碰，提成 ×1.8</b>！</p>
               <p className="mt-1.5">3️⃣ <b>三连大满贯（位置有讲究！）</b>：横向、竖向或斜向<b>连续 3 格同底色</b>时（可以把公仔拖到空格摆位置凑线！），碰任意两只就会把这条线上 <b>3 只一起消掉</b>，给巨额提成还加 <b>本单小费 +12%</b>！</p>
               <p className="mt-2">4️⃣ <b>加拆小惊喜</b>：拆中客人许愿色 <b>+1 袋</b>；桌面全部碰空「清台」<b>+3 袋</b>（每单加袋有上限，不会没完没了）。</p>
               <p className="mt-2">5️⃣ <b>结单换人拿钱</b>：这单盲袋全拆完、桌上也没对可碰时，剩下的散货连同包裹一起寄给客人，<b>底金 + 配对提成 + 小费一次性到账</b>，自动换下一位客人！</p>

@@ -458,7 +458,7 @@ export function spawnBag(s: IncState, forceColor?: number): SpawnResult {
   let pairableSlot: number | undefined;
   for (let i = 0; i < BOARD_SLOTS; i++) {
     const b = s.board[i];
-    if (b && (b.color === color || b.id === item.id) && b.slot !== slotIndex) { pairableSlot = i; break; }
+    if (b && b.color === color && b.slot !== slotIndex) { pairableSlot = i; break; }
   }
 
   return {
@@ -483,9 +483,9 @@ export const BOARD_LINES: number[][] = (() => {
   return lines;
 })();
 
-/** 可配对判定：衬卡底色相同 OR 公仔款式相同（同款异色也能碰！） */
+/** 可配对铁律：只有「衬卡底色相同」才能碰！底色不同绝对不能互碰（若同底色且同款，结算时给 1.8 倍幸运奖） */
 export function canPairItems(a: { id: string; color: number } | null, b: { id: string; color: number } | null): boolean {
-  return !!(a && b && a.id && (a.color === b.color || a.id === b.id));
+  return !!(a && b && a.color === b.color);
 }
 
 /** 当前桌面上已成型（连续 3 格同底色）的三连线路列表 */
@@ -503,13 +503,14 @@ export function findTripleLines(s: IncState): number[][] {
 export function findBestArmMove(s: IncState): [number, number] | null {
   const triples = findTripleLines(s);
   if (triples.length > 0) return [triples[0][0], triples[0][1]];
-  // 找同款（哪怕异色）
-  const firstById: Record<string, number> = {};
+  // 找「同底色且同款」的好运对子（严禁异色，防止选中非法对子卡死机械手）
+  const firstByColorAndId: Record<string, number> = {};
   for (let i = 0; i < BOARD_SLOTS; i++) {
     const b = s.board[i];
     if (!b) continue;
-    if (firstById[b.id] !== undefined) return [firstById[b.id], i];
-    firstById[b.id] = i;
+    const key = `${b.color}:${b.id}`;
+    if (firstByColorAndId[key] !== undefined) return [firstByColorAndId[key], i];
+    firstByColorAndId[key] = i;
   }
   // 普通同色
   const firstByColor: Record<number, number> = {};
@@ -523,27 +524,21 @@ export function findBestArmMove(s: IncState): [number, number] | null {
 }
 
 export function findPairOnBoard(s: IncState): [number, number] | null {
-  // 检查是否存在任意可碰对子（同色或同款），用于结单条件与提示
+  // 只有同色才算可碰对子：异色同款不算对子，不会阻止结单
   const firstByColor: Record<number, number> = {};
-  const firstById: Record<string, number> = {};
-  let best: [number, number] | null = null;
   for (let i = 0; i < BOARD_SLOTS; i++) {
     const b = s.board[i];
     if (!b) continue;
-    if (best === null) {
-      if (firstByColor[b.color] !== undefined) best = [firstByColor[b.color], i];
-      else if (firstById[b.id] !== undefined) best = [firstById[b.id], i];
-    }
-    if (firstByColor[b.color] === undefined) firstByColor[b.color] = i;
-    if (firstById[b.id] === undefined) firstById[b.id] = i;
+    if (firstByColor[b.color] !== undefined) return [firstByColor[b.color], i];
+    firstByColor[b.color] = i;
   }
-  return best;
+  return null;
 }
 
 export function pairSlots(s: IncState, slotA: number, slotB: number, combo = 0): PairResult {
   const a = s.board[slotA], b = s.board[slotB];
   if (!a || !b || slotA === slotB) return { ok: false, kind: 'pair', reason: '这两格不能配对', slotA, slotB, idA: '', idB: '', name: '', color: 0, reward: 0, combo };
-  if (!canPairItems(a, b)) return { ok: false, kind: 'pair', reason: '要同底色或同款才能碰哦！', slotA, slotB, idA: a.id, idB: b.id, name: '', color: a.color, reward: 0, combo };
+  if (!canPairItems(a, b)) return { ok: false, kind: 'pair', reason: '衬卡底色不同不能碰！找相同底色的伙伴吧！', slotA, slotB, idA: a.id, idB: b.id, name: '', color: a.color, reward: 0, combo };
 
   // 判定是否触发「连线三连大满贯」：同色碰时，若这两格与第 3 格恰好构成一条同底色直线 -> 3 只一起消！
   let slotC: number | undefined;
