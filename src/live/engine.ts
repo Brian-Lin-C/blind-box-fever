@@ -2,10 +2,11 @@ import type { SeriesId } from '../game/types';
 import { TOY_MAP } from '../game/data';
 import { DECOR_MAP, DEFAULT_DECOR_OWNED } from '../game/decor';
 import {
-  COLORS, LIVE_SERIES_MAP, RARITY_SELL_MULT, DUP_SHARDS, QUALITY_LIVE,
+  COLORS, SERIES_META, LIVE_SERIES_MAP, RARITY_SELL_MULT, DUP_SHARDS, QUALITY_LIVE,
   SERIES_RARITY_WEIGHTS, SE_BASE_RATE, MEME_MAP, MEME_LIST, nextStarNeed,
+  CAREER_STAGES, uniqueDexCountOf, hasOwnedSE, seriesCollectionProgress, isSeriesUnlocked,
 } from './data';
-import type { ActiveBet, CellItem, DropItem, LiveGameState, MemeGroup, RipEvent } from './types';
+import type { ActiveBet, CellItem, DropItem, LiveGameState, MemeGroup, RipEvent, WishOrder } from './types';
 
 export const SAVE_KEY = 'zhubo_bie_shangtou_live_v1';
 export const RENT_EVERY_PAID = 40; // 每累计买 40 个付费袋结算一次温和坑位费
@@ -15,14 +16,14 @@ export function currentRentAmount(s: LiveGameState): number {
   let maxP = 10;
   for (const sid of Object.keys(LIVE_SERIES_MAP) as SeriesId[]) {
     const m = LIVE_SERIES_MAP[sid];
-    if (s.lifetimeOpened >= m.unlockAt) maxP = Math.max(maxP, m.packPrice);
+    if (s.careerStage >= m.unlockAt) maxP = Math.max(maxP, m.packPrice);
   }
   const mult = Math.min(60, 5 + s.rentIdx * 0.35);
   return Math.round(maxP * mult);
 }
 
 export function createInitialState(): LiveGameState {
-  return {
+  const init: LiveGameState = {
     version: 1,
     cash: 500,
     debt: 0,
@@ -37,6 +38,14 @@ export function createInitialState(): LiveGameState {
     waveHidden: false,
     waveSECount: 0,
     activeBet: null,
+    wishOrder: null,
+    ordersDone: 0,
+    fans: 128,
+    careerStage: 0,
+    spTickets: 0,
+    seTickets: 0,
+    claimedSeriesSetBonus: [],
+    claimedSpSetBonus: [],
     lifetimeOpened: 0,
     lifetimePaid: 10,
     rentProgress: 0,
@@ -53,6 +62,36 @@ export function createInitialState(): LiveGameState {
     },
     stats: { srCount: 0, spCount: 0, seCount: 0, memeCount: 0, maxWaveItems: 0, totalEarned: 0 },
   };
+  init.wishOrder = makeWishOrder(init);
+  return init;
+}
+
+export function makeWishOrder(s: LiveGameState): WishOrder {
+  const P = LIVE_SERIES_MAP[s.seriesId].packPrice;
+  const id = s.nextUid++;
+  // 第一单固定为当前许愿色，30 秒教学闭环
+  if (s.ordersDone === 0 && s.careerStage === 0 && s.lifetimeOpened < 30) {
+    const c = s.wishColor;
+    return { id, type: 'color', color: c, need: 2, progress: 0, reward: Math.round(P * 6.5), fans: 100, title: `拆出 2 只「${COLORS[c].name}」公仔` };
+  }
+  const r = Math.random();
+  if (r < 0.75) {
+    const c = Math.random() < 0.65 ? s.wishColor : Math.floor(Math.random() * COLORS.length);
+    const need = Math.random() < 0.6 ? 3 : 4;
+    return { id, type: 'color', color: c, need, progress: 0, reward: Math.round(P * (3 * need + 2)), fans: 50 * need + 40, title: `拆出 ${need} 只「${COLORS[c].name}」公仔` };
+  } else if (r < 0.86) {
+    const unlockedList = SERIES_META.filter((m) => isSeriesUnlocked(s, m.id));
+    const pickCur = Math.random() < 0.55 || unlockedList.length <= 1;
+    const m = pickCur ? LIVE_SERIES_MAP[s.seriesId] : unlockedList[Math.floor(Math.random() * unlockedList.length)];
+    const need = pickCur ? 8 : 3;
+    const reward = Math.round(P * (pickCur ? 14 : 16));
+    return { id, type: 'series', seriesId: m.id, need, progress: 0, reward, fans: 180, title: `拆出 ${need} 只「${m.name}」盲袋公仔` };
+  } else if (r < 0.94) {
+    return { id, type: 'rare', need: 1, progress: 0, reward: Math.round(P * 10), fans: 220, title: '拆出 1 只 SR 典藏及以上稀有款' };
+  } else {
+    const need = s.settings.memeParty ? 2 : 1;
+    return { id, type: 'meme', need, progress: 0, reward: Math.round(P * (need === 2 ? 9 : 6)), fans: 170, title: `拆出 ${need} 只阴间离谱款` };
+  }
 }
 
 export function loadLiveState(): LiveGameState {
@@ -62,7 +101,7 @@ export function loadLiveState(): LiveGameState {
     const parsed = JSON.parse(raw) as LiveGameState;
     if (!parsed || parsed.version !== 1 || !Array.isArray(parsed.board) || parsed.board.length !== 9) return createInitialState();
     const init = createInitialState();
-    return {
+    const merged: LiveGameState = {
       ...init,
       ...parsed,
       settings: { ...init.settings, ...parsed.settings },
@@ -70,7 +109,17 @@ export function loadLiveState(): LiveGameState {
       activeBet: parsed.activeBet ?? null,
       waveHidden: parsed.waveHidden ?? false,
       waveSECount: parsed.waveSECount ?? 0,
+      claimedSeriesSetBonus: Array.isArray(parsed.claimedSeriesSetBonus) ? parsed.claimedSeriesSetBonus : [],
+      claimedSpSetBonus: Array.isArray(parsed.claimedSpSetBonus) ? parsed.claimedSpSetBonus : [],
     };
+    // 老存档兼容：若还没有生涯字段，按原累计拆袋量映射对应关卡，避免已解锁货盘被锁回去
+    if (typeof parsed.careerStage !== 'number') {
+      const o = parsed.lifetimeOpened || 0;
+      merged.careerStage = o >= 1600 ? 4 : o >= 850 ? 3 : o >= 360 ? 2 : o >= 120 ? 1 : 0;
+      merged.ordersDone = merged.careerStage === 1 ? 0 : merged.careerStage === 2 ? 5 : merged.careerStage === 3 ? 40 : 0;
+    }
+    if (!merged.wishOrder) merged.wishOrder = makeWishOrder(merged);
+    return merged;
   } catch {
     return createInitialState();
   }
@@ -98,9 +147,14 @@ function makeBagDrop(s: LiveGameState): DropItem {
   const sid = s.seriesId;
   const P = LIVE_SERIES_MAP[sid].packPrice;
 
-  // 1. 阴间离谱款乱入判定
+  // 必中券最优先：使用券则本袋必出对应隐藏（不被阴间截胡）
+  const forcedTicket: 'se' | 'sp' | null = s.seTickets > 0 ? 'se' : s.spTickets > 0 ? 'sp' : null;
+  if (forcedTicket === 'se') s.seTickets--;
+  if (forcedTicket === 'sp') s.spTickets--;
+
+  // 1. 阴间离谱款乱入判定（使用必中券时不触发）
   const memeProb = s.settings.memeParty ? 0.30 : 0.05;
-  if (Math.random() < memeProb) {
+  if (!forcedTicket && Math.random() < memeProb) {
     const group = Math.floor(Math.random() * 4) as MemeGroup;
     const pool = MEME_LIST.filter((m) => m.group === group);
     const def = pool[Math.floor(Math.random() * pool.length)];
@@ -138,14 +192,16 @@ function makeBagDrop(s: LiveGameState): DropItem {
 
   // 2. 正常系列公仔：SE / SP / 常规
   s.pitySe++;
-  let isSE = Math.random() < SE_BASE_RATE[sid];
-  if (s.pitySe >= 140) isSE = true;
-  else if (s.pitySe >= 90) isSE = Math.random() < 0.03 * (s.pitySe - 89);
+  let isSE = forcedTicket === 'se' || Math.random() < SE_BASE_RATE[sid];
+  if (!forcedTicket) {
+    if (s.pitySe >= 140) isSE = true;
+    else if (s.pitySe >= 90) isSE = Math.random() < 0.03 * (s.pitySe - 89);
+  }
   let rarity: 'N' | 'R' | 'SR' | 'SP' | 'SE';
   if (isSE) {
     rarity = 'SE';
     s.pitySe = 0;
-  } else if (Math.random() < 0.014) {
+  } else if (forcedTicket === 'sp' || Math.random() < 0.014) {
     rarity = 'SP';
   } else {
     const w = SERIES_RARITY_WEIGHTS[sid];
@@ -172,6 +228,7 @@ function makeBagDrop(s: LiveGameState): DropItem {
     qIdx,
     baseSell: P * (RARITY_SELL_MULT[rarity] ?? 0.055) * QUALITY_LIVE[qIdx].mult,
     shardBase: DUP_SHARDS[rarity] ?? 2,
+    ticketUsed: forcedTicket ?? undefined,
   };
 }
 
@@ -256,7 +313,7 @@ export function ripOneBag(s: LiveGameState, wavePaidOverride?: number): RipEvent
   const emptyEvent = (reason: string): RipEvent => ({
     ok: false, reason, pairIdxs: [], pairGhosts: [], pairItemUids: [], wishHit: false, evCombo: false,
     comboCash: 0, saleCash: 0, shardGain: 0, starUps: 0, kept: false, bonusBags: 0, newBagsFromSpecial: 0,
-    giftCashTotal: 0, rentEvents: [],
+    giftCashTotal: 0, rentEvents: [], orderHit: false, orderCompleted: null, milestones: [], trophyUnlocked: false, ticketUsed: null,
   });
   if (s.queue <= 0) return emptyEvent('待拆袋空了，点「买盲袋」继续！');
 
@@ -383,6 +440,69 @@ export function ripOneBag(s: LiveGameState, wavePaidOverride?: number): RipEvent
 
   if (s.waveOpened > s.stats.maxWaveItems) s.stats.maxWaveItems = s.waveOpened;
 
+  const milestones: string[] = [];
+  let trophyUnlocked = false;
+
+  // 观众心愿悬赏（纯增量奖励，不影响图鉴/卖钱/碎片）
+  if (!s.wishOrder) s.wishOrder = makeWishOrder(s);
+  const wo = s.wishOrder;
+  let matched = false;
+  if (wo.type === 'color' && wo.color === drop.color) matched = true;
+  if (wo.type === 'series' && !drop.isMeme && drop.seriesId === wo.seriesId) matched = true;
+  if (wo.type === 'rare' && !drop.isMeme && (drop.rarity === 'SR' || drop.rarity === 'SP' || drop.rarity === 'SE')) matched = true;
+  if (wo.type === 'meme' && drop.isMeme) matched = true;
+  let orderHit = false;
+  let orderCompleted: WishOrder | null = null;
+  if (matched) {
+    wo.progress++;
+    orderHit = true;
+    if (wo.progress >= wo.need) {
+      s.cash += wo.reward;
+      s.fans += wo.fans;
+      s.stats.totalEarned += wo.reward;
+      s.ordersDone++;
+      orderCompleted = { ...wo };
+      s.wishOrder = makeWishOrder(s);
+    }
+  }
+
+  // 系列收集里程碑：常规12全齐送SP券，SP两只全齐送SE券
+  for (const m of SERIES_META) {
+    const prog = seriesCollectionProgress(s, m.id);
+    if (!prog.setBonusClaimed && prog.baseOwned >= prog.baseTotal) {
+      s.claimedSeriesSetBonus.push(m.id);
+      s.spTickets += 1;
+      const bonus = Math.round(m.packPrice * 60);
+      s.cash += bonus;
+      milestones.push(`🎉 集齐「${m.name}」常规 12 款！奖励 ¥${bonus.toLocaleString()} + 小隐藏必中券×1！`);
+    }
+    if (!prog.spBonusClaimed && prog.spOwned >= prog.spTotal) {
+      s.claimedSpSetBonus.push(m.id);
+      s.seTickets += 1;
+      milestones.push(`👑 集齐「${m.name}」全部小隐藏！获赠【大隐藏必中券】×1！`);
+    }
+  }
+
+  // 主播生涯闯关晋升
+  while (s.careerStage < CAREER_STAGES.length) {
+    const def = CAREER_STAGES[s.careerStage];
+    let done = false;
+    if (def.metric === 'orders') done = s.ordersDone >= def.target;
+    else if (def.metric === 'dex') done = uniqueDexCountOf(s) >= def.target;
+    else if (def.metric === 'se') done = hasOwnedSE(s) || s.stats.seCount > 0;
+    if (!done) break;
+    s.cash += def.rewardCash;
+    s.spTickets += def.spTickets || 0;
+    s.seTickets += def.seTickets || 0;
+    s.careerStage++;
+    let extra = '';
+    if (def.unlockSeriesName) extra += `，解锁新货盘「${def.unlockSeriesName}」`;
+    if (def.spTickets) extra += `，送小隐藏必中券×${def.spTickets}`;
+    if (def.seTickets) extra += `，送大隐藏必中券×${def.seTickets}`;
+    milestones.push(`🎬 生涯达成【${def.shortTitle}】！奖金 +¥${def.rewardCash.toLocaleString()}${extra}！`);
+    if (s.careerStage >= CAREER_STAGES.length) trophyUnlocked = true;
+  }
+
   // 6. 若队列清空：本波结束，结算押注
   let waveSummary: RipEvent['waveSummary'];
   if (s.queue === 0) {
@@ -420,6 +540,11 @@ export function ripOneBag(s: LiveGameState, wavePaidOverride?: number): RipEvent
     bonusBags,
     newBagsFromSpecial,
     giftCashTotal: giftCash,
+    orderHit,
+    orderCompleted,
+    milestones,
+    trophyUnlocked,
+    ticketUsed: drop.ticketUsed ?? null,
     rentEvents: [],
     waveSummary,
   };

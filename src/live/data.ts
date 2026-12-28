@@ -28,7 +28,7 @@ export interface LiveSeriesMeta {
   name: string;
   short: string;
   packPrice: number; // 每袋进货价（金币）
-  unlockAt: number; // 累计拆出只数解锁
+  unlockAt: number; // 需要的生涯关卡数（careerStage >= unlockAt 即解锁）
   accent: string;
   tagline: string;
   bagStyle: string; // 包装袋渐变 CSS
@@ -37,16 +37,68 @@ export interface LiveSeriesMeta {
 export const SERIES_META: LiveSeriesMeta[] = [
   { id: 'forest', name: '森林茶会', short: '森林', packPrice: 10, unlockAt: 0, accent: '#34d399', tagline: '奶油薄荷 · 软萌下午茶公仔', bagStyle: 'linear-gradient(145deg,#6ee7b7,#059669)' },
   { id: 'ocean', name: '深海果冻', short: '深海', packPrice: 25, unlockAt: 0, accent: '#38bdf8', tagline: '半透果冻珠光 · Q弹海灵', bagStyle: 'linear-gradient(145deg,#7dd3fc,#0284c7)' },
-  { id: 'sweet', name: '甜心烘焙坊', short: '甜心', packPrice: 60, unlockAt: 120, accent: '#f472b6', tagline: '草莓奶油糖霜 · 甜到犯规', bagStyle: 'linear-gradient(145deg,#f9a8d4,#db2777)' },
-  { id: 'magma', name: '暗黑机甲', short: '机甲', packPrice: 160, unlockAt: 360, accent: '#f43f5e', tagline: '黑金装甲涂装 · 硬核帅萌', bagStyle: 'linear-gradient(145deg,#475569,#0f172a)' },
-  { id: 'astral', name: '星界神话', short: '星界', packPrice: 420, unlockAt: 850, accent: '#c084fc', tagline: '紫金水晶星辉 · 神话神祇', bagStyle: 'linear-gradient(145deg,#c084fc,#7e22ce)' },
-  { id: 'cyber', name: '赛博霓虹', short: '赛博', packPrice: 1000, unlockAt: 1600, accent: '#22d3ee', tagline: '霓虹夜光涂装 · 街头电玩', bagStyle: 'linear-gradient(145deg,#22d3ee,#4f46e5)' },
+  { id: 'sweet', name: '甜心烘焙坊', short: '甜心', packPrice: 60, unlockAt: 1, accent: '#f472b6', tagline: '草莓奶油糖霜 · 甜到犯规', bagStyle: 'linear-gradient(145deg,#f9a8d4,#db2777)' },
+  { id: 'magma', name: '暗黑机甲', short: '机甲', packPrice: 160, unlockAt: 2, accent: '#f43f5e', tagline: '黑金装甲涂装 · 硬核帅萌', bagStyle: 'linear-gradient(145deg,#475569,#0f172a)' },
+  { id: 'astral', name: '星界神话', short: '星界', packPrice: 420, unlockAt: 3, accent: '#c084fc', tagline: '紫金水晶星辉 · 神话神祇', bagStyle: 'linear-gradient(145deg,#c084fc,#7e22ce)' },
+  { id: 'cyber', name: '赛博霓虹', short: '赛博', packPrice: 1000, unlockAt: 4, accent: '#22d3ee', tagline: '霓虹夜光涂装 · 街头电玩', bagStyle: 'linear-gradient(145deg,#22d3ee,#4f46e5)' },
 ];
 
 export const LIVE_SERIES_MAP: Record<SeriesId, LiveSeriesMeta> = Object.fromEntries(SERIES_META.map((s) => [s.id, s])) as Record<SeriesId, LiveSeriesMeta>;
 
 export function isSeriesUnlocked(s: LiveGameState, sid: SeriesId): boolean {
-  return s.lifetimeOpened >= LIVE_SERIES_MAP[sid].unlockAt;
+  return s.careerStage >= LIVE_SERIES_MAP[sid].unlockAt;
+}
+
+// 主播生涯关卡：每关单一明确目标，做完领奖并解锁新货盘
+export interface CareerStageDef {
+  title: string;
+  shortTitle: string;
+  metric: 'orders' | 'dex' | 'se';
+  target: number;
+  rewardCash: number;
+  spTickets?: number;
+  seTickets?: number;
+  unlockSeriesId?: SeriesId;
+  unlockSeriesName?: string;
+}
+
+export const CAREER_STAGES: CareerStageDef[] = [
+  { title: '第 1 站 · 新人首播', shortTitle: '新人首播', metric: 'orders', target: 5, rewardCash: 300, unlockSeriesId: 'sweet', unlockSeriesName: '甜心烘焙坊' },
+  { title: '第 2 站 · 小有名气', shortTitle: '小有名气', metric: 'dex', target: 10, rewardCash: 800, unlockSeriesId: 'magma', unlockSeriesName: '暗黑机甲' },
+  { title: '第 3 站 · 心愿收割机', shortTitle: '心愿收割机', metric: 'orders', target: 40, rewardCash: 2500, spTickets: 1, unlockSeriesId: 'astral', unlockSeriesName: '星界神话' },
+  { title: '第 4 站 · 金牌大主播', shortTitle: '金牌大主播', metric: 'dex', target: 65, rewardCash: 12000, seTickets: 1, unlockSeriesId: 'cyber', unlockSeriesName: '赛博霓虹' },
+  { title: '终章 · 决战年度盛典', shortTitle: '决战大隐藏', metric: 'se', target: 1, rewardCash: 50000 },
+];
+
+export function uniqueDexCountOf(s: LiveGameState): number {
+  return Object.values(s.toys).filter((r) => r.copies > 0).length;
+}
+
+export function hasOwnedSE(s: LiveGameState): boolean {
+  return Object.keys(s.toys).some((id) => (TOY_MAP[id]?.rarity === 'SE') && s.toys[id].copies > 0);
+}
+
+export function careerProgress(s: LiveGameState): { current: number; target: number; goalText: string } {
+  if (s.careerStage >= CAREER_STAGES.length) return { current: 1, target: 1, goalText: '👑 年度金麦主播 · 自由收集全图鉴与满星！' };
+  const def = CAREER_STAGES[s.careerStage];
+  if (def.metric === 'orders') return { current: Math.min(def.target, s.ordersDone), target: def.target, goalText: `累计完成 ${def.target} 张观众心愿单` };
+  if (def.metric === 'dex') return { current: Math.min(def.target, uniqueDexCountOf(s)), target: def.target, goalText: `图鉴点亮 ${def.target} 款不同公仔` };
+  return { current: hasOwnedSE(s) || s.stats.seCount > 0 ? 1 : 0, target: 1, goalText: '拆出任意 1 只大隐藏 SE（用必中券或凭欧气！）' };
+}
+
+/** 某系列常规 12 款收集进度 & 小隐藏收集进度 */
+export function seriesCollectionProgress(s: LiveGameState, sid: SeriesId): { baseOwned: number; baseTotal: number; spOwned: number; spTotal: number; setBonusClaimed: boolean; spBonusClaimed: boolean } {
+  const list = (Object.values(TOY_MAP) as { id: string; series: SeriesId; rarity: string }[]).filter((t) => t.series === sid);
+  const bases = list.filter((t) => t.rarity !== 'SP' && t.rarity !== 'SE');
+  const sps = list.filter((t) => t.rarity === 'SP');
+  return {
+    baseOwned: bases.filter((t) => (s.toys[t.id]?.copies ?? 0) > 0).length,
+    baseTotal: bases.length,
+    spOwned: sps.filter((t) => (s.toys[t.id]?.copies ?? 0) > 0).length,
+    spTotal: sps.length,
+    setBonusClaimed: s.claimedSeriesSetBonus.includes(sid),
+    spBonusClaimed: s.claimedSpSetBonus.includes(sid),
+  };
 }
 
 export const RARITY_INFO_LIVE: Record<Rarity, { label: string; short: string; color: string; bg: string; border: string }> = {

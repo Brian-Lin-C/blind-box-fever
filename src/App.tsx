@@ -6,10 +6,11 @@ import { DECOR_MAP } from './game/decor';
 import {
   COLORS, SERIES_META, LIVE_SERIES_MAP, QUALITY_LIVE, RARITY_INFO_LIVE, MEME_GROUP_INFO,
   itemImageUrl, boxArtUrl, isSeriesUnlocked, autoShowcaseIds, formatGold,
+  CAREER_STAGES, careerProgress, seriesCollectionProgress,
 } from './live/data';
 import {
   createInitialState, loadLiveState, saveLiveState, buyBags, ripOneBag, claimReliefBags,
-  currentRentAmount, placeBetPackage, getGiftMultiplier, SAVE_KEY, RENT_EVERY_PAID,
+  currentRentAmount, placeBetPackage, getGiftMultiplier, SAVE_KEY, RENT_EVERY_PAID, makeWishOrder,
 } from './live/engine';
 import { liveSfx } from './live/sfx';
 import type { CellItem, DanmakuItem, DropItem, FloatTextItem, GiftBannerItem, LiveGameState, RipEvent } from './live/types';
@@ -17,6 +18,7 @@ import { DexModal } from './live/components/DexModal';
 import { InspectModal } from './live/components/InspectModal';
 import { RevealOverlay, type RevealPayload } from './live/components/RevealOverlay';
 import { ShowcaseModal } from './live/components/ShowcaseModal';
+import { CareerModal } from './live/components/CareerModal';
 import { HiddenAura } from './components/HiddenAura';
 
 const USER_NAMES = ['拆盒小魔女', '今晚不剁手', '非洲酋长本酋', '欧皇附体喵', '暴躁老哥爱开盒', '失眠夜班人', '小饼干不吃饼', '别墅靠海哥', '鲨鱼辣椒', '一拳超人迷', '芋泥啵啵', '上头青年', '戒盲盒第0天', '财神爷独生女', '打工魂觉醒', '樱桃小完犊子'];
@@ -55,7 +57,10 @@ export function App() {
   const [reveal, setReveal] = useState<RevealPayload | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
-  const [guideVisible, setGuideVisible] = useState(() => sRef.current.lifetimeOpened < 60);
+  const [careerOpen, setCareerOpen] = useState(false);
+  const [trophyOpen, setTrophyOpen] = useState(false);
+  const [goalBanner, setGoalBanner] = useState<{ id: number; title: string; sub?: string } | null>(null);
+  const [wishFlashTick, setWishFlashTick] = useState(0);
 
   const [pairFxList, setPairFxList] = useState<PairFx[]>([]);
   const [floats, setFloats] = useState<FloatTextItem[]>([]);
@@ -82,7 +87,7 @@ export function App() {
   const revealRef = useRef(reveal);
   revealRef.current = reveal;
   const modalBlockRef = useRef(false);
-  modalBlockRef.current = dexOpen !== null || showcaseOpen || inspectId !== null || reveal !== null || confirmReset || helpOpen;
+  modalBlockRef.current = dexOpen !== null || showcaseOpen || inspectId !== null || reveal !== null || confirmReset || helpOpen || careerOpen || trophyOpen;
 
   const holdingSpaceRef = useRef(false);
   const holdingMouseRef = useRef(false);
@@ -140,6 +145,14 @@ export function App() {
     window.setTimeout(() => {
       setWaveBanner((cur) => (cur?.id === id ? null : cur));
     }, tone === 'epic' ? 4200 : 2800);
+  }, []);
+
+  const showGoalBanner = useCallback((title: string, sub?: string, delay = 0) => {
+    window.setTimeout(() => {
+      const id = uiSeq++;
+      setGoalBanner({ id, title, sub });
+      window.setTimeout(() => setGoalBanner((cur) => (cur?.id === id ? null : cur)), 3200);
+    }, delay);
   }, []);
 
   // 核心处理单袋结果（音效 + 飘字 + 弹幕 + 特殊演出）
@@ -200,6 +213,39 @@ export function App() {
     // 升星
     if (ev.starUps > 0) {
       pushFloat(`⭐升星！Lv.${s.toys[drop.id]?.star ?? 1}`, '#fbbf24', cellIdx, 1.1);
+    }
+
+    // 心愿悬赏进度与达成反馈
+    if (ev.ticketUsed) {
+      pushFloat(ev.ticketUsed === 'se' ? '🎟 必中券生效·大隐藏！' : '🎟 必中券生效·小隐藏！', '#fde047', cellIdx, 1.25);
+      pushDanmaku('必中券用上了，稳出隐藏！', { highlight: true, color: '#fde047' });
+    }
+    if (ev.orderCompleted) {
+      liveSfx.bell(s.streak + 2, true);
+      liveSfx.combo(6);
+      setWishFlashTick((t) => t + 1);
+      pushFloat(`心愿达成！红包 +¥${formatGold(ev.orderCompleted.reward)}`, '#fde047', cellIdx, 1.35);
+      spawnRockets(['🧧', '🎉', '💖'], 5);
+      pushGift('心愿观众', '心愿红包', '🧧', 300);
+      pushDanmaku(`心愿完成！谢谢主播帮我圆梦，红包拿好！`, { highlight: true, color: '#fde047' });
+      showGoalBanner(`💌 心愿达成！红包 +¥${formatGold(ev.orderCompleted.reward)} · 涨粉 +${ev.orderCompleted.fans}`, `已自动接下一单心愿（累计完成 ${s.ordersDone} 张）`);
+    } else if (ev.orderHit) {
+      setWishFlashTick((t) => t + 1);
+      pushFloat('心愿 +1！', '#67e8f9', cellIdx, 1.05);
+      if (s.wishOrder && s.wishOrder.progress === s.wishOrder.need - 1) {
+        pushDanmaku('心愿只差最后一只了！快出！', { color: '#67e8f9' });
+      }
+    }
+    if (ev.milestones && ev.milestones.length > 0) {
+      liveSfx.upgrade();
+      spawnRockets(['🏆', '🎉', '✨', '👑'], 8);
+      ev.milestones.forEach((mText, idx) => {
+        showGoalBanner(mText, undefined, idx * 650);
+        pushDanmaku(mText.replace(/[🎬🎉👑]/g, ''), { highlight: true, color: '#fbbf24' });
+      });
+    }
+    if (ev.trophyUnlocked) {
+      window.setTimeout(() => { setTrophyOpen(true); liveSfx.se(); spawnRockets(['🏆', '🎇', '👑', '🎉'], 16); }, 900);
     }
 
     // 特殊稀有度与阴间款
@@ -289,8 +335,7 @@ export function App() {
       if (ws.openedBags >= 55) pushDanmaku(`这 10 几包能滚出 ${ws.openedBags} 只？！离谱！`, { highlight: true });
     }
 
-    if (s.lifetimeOpened >= 60 && guideVisible) setGuideVisible(false);
-  }, [guideVisible, pushDanmaku, pushFloat, pushGift, showBanner, spawnRockets]);
+  }, [pushDanmaku, pushFloat, pushGift, showBanner, showGoalBanner, spawnRockets]);
 
   const doRipOnce = useCallback((manualClick = false) => {
     const s = sRef.current;
@@ -373,12 +418,18 @@ export function App() {
     let maxSE: DropItem | null = null;
     let seCount = 0, spCount = 0, srCount = 0;
     let lastEv: RipEvent | null = null;
+    let ripAllOrderDone = 0;
+    const ripAllMilestones: string[] = [];
+    let ripAllTrophy = false;
     const s2 = sRef.current;
     while (s2.queue > 0 && guard < 3000) {
       guard++;
       const ev = ripOneBag(s2);
       if (!ev.ok) break;
       lastEv = ev;
+      if (ev.orderCompleted) ripAllOrderDone++;
+      if (ev.milestones) ripAllMilestones.push(...ev.milestones);
+      if (ev.trophyUnlocked) ripAllTrophy = true;
       const d = ev.item?.drop;
       if (d) {
         if (d.rarity === 'SE') { seCount++; maxSE = d; }
@@ -414,8 +465,13 @@ export function App() {
       }
       showBanner(title, tone, `对碰 ${evSummary.pairs} 次 · SR ${srCount} 只 · 小隐藏 ${spCount} · 大隐藏 ${seCount}`);
     }
+    if (ripAllOrderDone > 0) {
+      showGoalBanner(`💌 一键全拆顺手完成 ${ripAllOrderDone} 张心愿单！红包与粉丝已入账`, `累计完成 ${s2.ordersDone} 张心愿`, seCount > 0 ? 2800 : 200);
+    }
+    ripAllMilestones.forEach((mText, idx) => showGoalBanner(mText, undefined, 1200 + idx * 650));
+    if (ripAllTrophy) window.setTimeout(() => { setTrophyOpen(true); liveSfx.se(); }, 1600);
     commit();
-  }, [commit, handleRentEvents, pushDanmaku, pushGift, showBanner, spawnRockets]);
+  }, [commit, handleRentEvents, pushDanmaku, pushGift, showBanner, showGoalBanner, spawnRockets]);
 
   // 押注按钮
   const handleBet = useCallback((id: 'pairs' | 'hidden' | 'jackpot') => {
@@ -583,9 +639,9 @@ export function App() {
             <h1 className="text-lg font-black tracking-wide text-white sm:text-xl">主播别上头！</h1>
             <p className="hidden text-[10px] font-bold text-fuchsia-300/70 sm:block">盲盒对对碰 · 越拆越上头直播间</p>
           </div>
-          <div className="ml-2 hidden items-center gap-1.5 rounded-xl bg-white/5 px-3 py-1.5 text-xs font-bold text-cyan-200 md:flex">
-            <span className="text-sm">👥</span>
-            <span className="tabular text-sm font-black text-white">{formatNum(viewers)}</span> 人在看
+          <div className="ml-2 flex items-center gap-3 rounded-xl bg-white/5 px-3 py-1.5 text-xs font-bold text-cyan-200">
+            <span className="flex items-center gap-1"><span className="hidden text-sm sm:inline">👥</span><span className="tabular text-sm font-black text-white">{formatNum(viewers)}</span><span className="hidden sm:inline">人在看</span></span>
+            <span className="hidden items-center gap-1 text-pink-200 sm:flex"><span>❤️</span><span className="tabular font-black text-white">{formatNum(state.fans)}</span>粉丝</span>
           </div>
         </div>
 
@@ -599,7 +655,7 @@ export function App() {
           </div>
           {state.debt > 0 && (
             <div className="rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-1.5 text-xs font-black text-rose-200">
-              欠公会 ¥{formatGold(Math.ceil(state.debt))}
+              欠公会 ¥{formatGold(Math.ceil(state.debt))}（自动还）
             </div>
           )}
           <div className="hidden items-center gap-1.5 rounded-xl bg-white/5 px-3 py-2 text-xs font-bold text-pink-200 xl:flex">
@@ -657,9 +713,9 @@ export function App() {
             <b className="text-sm text-white">三句话就会玩</b>
             <button onClick={() => setHelpOpen(false)} className="text-white/50 hover:text-white">✕</button>
           </div>
-          <p>1️⃣ 先在货盘里买盲袋（点买袋只是放到桌上，不会自动拆！），选一个<strong className="text-amber-300">许愿色</strong>。</p>
-          <p className="mt-1.5">2️⃣ 狂点或<strong className="text-pink-300">按住空格</strong>撕袋：<b>同色 2 只碰掉</b>送 1 袋、<b>拆中许愿色</b>也送 1 袋、<b>连续中 3 次</b>爆礼物奖金！一直滚到拆完为止，公仔全归你！</p>
-          <p className="mt-1.5">3️⃣ 第 1 只自动进图鉴收藏，重复公仔自动挂<strong className="text-emerald-300">小黄车卖钱</strong>并给专属碎片升星。每个系列满 40 个付费袋交一次小额公会坑位费（看展柜不扣钱）。</p>
+          <p>1️⃣ <strong className="text-amber-300">你在干嘛？</strong>看正上方的「观众心愿悬赏」和「主播生涯关卡」：心愿缺什么颜色就把许愿色切成什么颜色，狂拆完成心愿拿红包、攒生涯奖金解锁新系列！</p>
+          <p className="mt-1.5">2️⃣ <strong className="text-pink-300">怎么拆最爽？</strong>买袋只是上桌，按住<strong>空格</strong>或狂点主按钮狂撕：同色 2 只碰掉送 1 袋、拆中许愿色送 1 袋、连中 3 次爆赏金！公仔全归你（首只点亮图鉴、重复自动卖钱+碎片升星）。</p>
+          <p className="mt-1.5">3️⃣ <strong className="text-cyan-300">怎么追大隐藏？</strong>集齐某系列 2 只小隐藏 → 送【大隐藏必中券】；常规 12 款集齐 → 送【小隐藏必中券】！券在下次拆袋自动生效。</p>
         </div>
       )}
 
@@ -742,35 +798,79 @@ export function App() {
             <div className="mx-auto h-1.5 w-[96%] rounded-b-lg bg-gradient-to-r from-fuchsia-500/30 via-amber-300/40 to-cyan-400/30 shadow-[0_4px_16px_rgba(236,72,153,0.2)]" />
           </div>
 
-          {/* 新手三步引导（非阻断，看懂就关） */}
-          {guideVisible && (
-            <div className="mt-2 flex w-full max-w-[660px] items-center justify-between gap-3 rounded-2xl border border-fuchsia-400/35 bg-fuchsia-500/12 px-3.5 py-2 text-xs text-fuchsia-50">
-              <div className="leading-relaxed">
-                <b className="text-amber-300">新手三步上手：</b>① 选个许愿色（下面彩色球） ② 撕桌上的 <b>10 个免费袋</b>（按住空格最爽！） ③ 同色碰掉白送新袋，重复公仔自动卖钱+给碎片升星！
+          {/* 主播生涯主目标条（常驻，告诉玩家正在往哪走） */}
+          {(() => {
+            const cp = careerProgress(state);
+            const def = CAREER_STAGES[state.careerStage];
+            const pct = cp.target > 0 ? (cp.current / cp.target) * 100 : 100;
+            const rewardPreview = state.careerStage >= CAREER_STAGES.length
+              ? '全图鉴 / 满星自由收集'
+              : `奖 ¥${formatGold(def.rewardCash)}${def.unlockSeriesName ? ' + 新货盘' : ''}`;
+            return (
+              <div className="mt-2.5 w-full max-w-[660px] rounded-2xl border border-amber-300/35 bg-gradient-to-r from-amber-500/12 via-fuchsia-500/10 to-cyan-500/10 px-3.5 py-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-black">
+                    <span className="text-amber-300">{def ? '🎬 ' + def.shortTitle : '👑 年度金麦主播'}</span>
+                    <span className="font-bold text-white/85">{cp.goalText}</span>
+                    <span className="rounded-md bg-black/40 px-1.5 py-0.5 tabular text-amber-200">{cp.current}/{cp.target}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] font-bold text-emerald-300">🎁 {rewardPreview}</span>
+                    <button onClick={() => { liveSfx.click(); setCareerOpen(true); }} className="rounded-lg bg-white/10 px-2 py-0.5 text-[10px] font-bold text-white/85 hover:bg-white/20">生涯地图</button>
+                  </div>
+                </div>
+                <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-black/40">
+                  <div className="h-full rounded-full bg-gradient-to-r from-amber-300 via-fuchsia-400 to-cyan-400 transition-all duration-300" style={{ width: `${Math.min(100, pct)}%` }} />
+                </div>
               </div>
-              <button onClick={() => setGuideVisible(false)} className="shrink-0 rounded-lg bg-white/15 px-2 py-1 text-[11px] font-bold hover:bg-white/25">知道啦</button>
-            </div>
-          )}
+            );
+          })()}
 
-          {/* 许愿色选择器 */}
-          <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2">
-            <span className="mr-1 text-xs font-black text-amber-200/90">🎯 许愿色</span>
-            {COLORS.map((c) => {
-              const active = state.wishColor === c.id;
-              return (
-                <button
-                  key={c.id}
-                  onClick={() => { liveSfx.click(); sRef.current.wishColor = c.id; pushFloat(`许愿「${c.name}」`, c.hex, undefined, 1.1); commit(); }}
-                  className={`group relative flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-black transition ${active ? 'scale-110 bg-white/20 text-white ring-2 ring-amber-300' : 'bg-white/5 text-white/65 hover:bg-white/15 hover:text-white'}`}
-                  title={`许愿「${c.name}」：拆出${c.name}立即多送 1 袋！`}
-                >
-                  <span className="h-3.5 w-3.5 rounded-full shadow-sm" style={{ background: c.hex, boxShadow: active ? `0 0 10px ${c.glow}` : undefined }} />
-                  <span>{c.short}</span>
-                  {active && <span className="text-[10px] text-amber-300">许愿中</span>}
-                </button>
-              );
-            })}
-          </div>
+          {/* 观众心愿悬赏 + 许愿色选择（合并成一条清晰操作条） */}
+          {(() => {
+            if (!state.wishOrder) return null;
+            const wo = state.wishOrder;
+            const pct = Math.min(100, (wo.progress / wo.need) * 100);
+            const isColor = wo.type === 'color';
+            return (
+              <motion.div
+                key={wishFlashTick}
+                animate={wishFlashTick > 0 ? { scale: [1, 1.015, 1], borderColor: ['rgba(251,191,36,0.85)', 'rgba(251,191,36,0.3)'] } : {}}
+                transition={{ duration: 0.32 }}
+                className="mt-2 flex w-full max-w-[660px] flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-300/40 bg-gradient-to-r from-amber-400/15 via-[#1c1633] to-[#1c1633] px-3 py-2 shadow-[0_0_20px_rgba(251,191,36,0.08)]"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+                    <span className="font-black text-amber-300">💌 观众心愿</span>
+                    <span className="font-black text-white">{wo.title}</span>
+                    <span className="rounded bg-amber-400/20 px-1.5 py-0.5 text-[11px] font-black tabular text-amber-200">{wo.progress}/{wo.need}</span>
+                    <span className="text-[11px] font-bold text-emerald-300">红包 +¥{formatGold(wo.reward)} · 粉 +{wo.fans}</span>
+                  </div>
+                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-black/45">
+                    <div className="h-full rounded-full bg-gradient-to-r from-amber-300 to-pink-400 transition-all duration-200" style={{ width: `${pct}%` }} />
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <span className="mr-0.5 text-[10px] font-black text-white/60">许愿</span>
+                  {COLORS.map((c) => {
+                    const active = state.wishColor === c.id;
+                    const isWanted = isColor && wo.color === c.id;
+                    return (
+                      <button
+                        key={c.id}
+                        onClick={() => { liveSfx.click(); sRef.current.wishColor = c.id; pushFloat(`许愿「${c.name}」`, c.hex, undefined, 1.05); commit(); }}
+                        className={`flex h-7 w-7 items-center justify-center rounded-full text-[11px] font-black transition ${active ? 'scale-115 ring-2 ring-amber-300 ring-offset-2 ring-offset-[#1c1633]' : isWanted ? 'ring-2 ring-cyan-300/80' : 'opacity-80 hover:opacity-100'}`}
+                        style={{ background: c.hex, color: '#1b1029' }}
+                        title={`许愿「${c.name}」：拆出${c.name}加送 1 袋${isWanted ? '（本心愿正缺这个色！）' : ''}`}
+                      >
+                        {c.short}
+                      </button>
+                    );
+                  })}
+                </div>
+              </motion.div>
+            );
+          })()}
 
           {/* 中央对碰战区：盲袋堆 + 九宫格 + 按铃 */}
           <div className="relative mt-2 flex w-full flex-1 items-center justify-center gap-3 sm:gap-5">
@@ -998,6 +1098,24 @@ export function App() {
               </AnimatePresence>
             </div>
 
+            {/* 心愿/生涯专属喜报横幅（放在舞台偏下，不与顶部战报冲突） */}
+            <div className="pointer-events-none absolute bottom-2 left-1/2 z-40 w-full max-w-md -translate-x-1/2 px-2">
+              <AnimatePresence>
+                {goalBanner && (
+                  <motion.div
+                    key={goalBanner.id}
+                    initial={{ y: 20, opacity: 0, scale: 0.92 }}
+                    animate={{ y: 0, opacity: 1, scale: 1 }}
+                    exit={{ y: 12, opacity: 0 }}
+                    className="rounded-2xl border-2 border-amber-300/70 bg-gradient-to-r from-[#3b2405]/95 via-[#6b3a08]/95 to-[#3b1545]/95 px-4 py-2 text-center shadow-[0_0_30px_rgba(251,191,36,0.35)] backdrop-blur-xl"
+                  >
+                    <div className="text-sm font-black text-amber-200">{goalBanner.title}</div>
+                    {goalBanner.sub && <div className="mt-0.5 text-[11px] font-bold text-white/80">{goalBanner.sub}</div>}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+
             {/* 舞台内战报横幅（顶部居中，非阻断） */}
             <div className="pointer-events-none absolute left-1/2 top-0 z-40 w-full max-w-md -translate-x-1/2 px-2">
               <AnimatePresence>
@@ -1021,6 +1139,12 @@ export function App() {
 
           {/* 底部主控制台 */}
           <div className="mt-2 w-full max-w-[660px] rounded-3xl border border-white/12 bg-white/[0.05] p-3 shadow-2xl backdrop-blur-xl">
+            {(state.spTickets > 0 || state.seTickets > 0) && (
+              <div className="mb-2 flex items-center justify-between rounded-xl border border-amber-300/60 bg-gradient-to-r from-amber-400/25 to-pink-400/20 px-3 py-1.5 text-xs font-black text-amber-100">
+                <span>🎟 背包有必中券：{state.seTickets > 0 && <span className="mr-2 text-amber-300">大隐藏 ×{state.seTickets}</span>}{state.spTickets > 0 && <span className="text-pink-200">小隐藏 ×{state.spTickets}</span>}</span>
+                <span className="text-[11px] text-amber-200">下次拆袋自动必中！</span>
+              </div>
+            )}
             {/* 买袋行：选择买多少只放桌上，不自动开 */}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
@@ -1155,9 +1279,19 @@ export function App() {
                         <span className={`truncate text-xs font-black ${unlocked ? 'text-white' : 'text-white/50'}`}>{s.name}</span>
                         <span className="ml-1 shrink-0 text-xs font-black text-amber-300">¥{s.packPrice}</span>
                       </div>
-                      <div className="mt-0.5 text-[10px] font-bold text-white/45">
-                        {unlocked ? (selected ? `✓ 正在播 · 袋价/只` : '已解锁 · 点击切换') : `🔒 累计拆 ${s.unlockAt} 只解锁（已 ${Math.min(s.unlockAt, state.lifetimeOpened)}）`}
-                      </div>
+                      {unlocked ? (
+                        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[10px] font-bold" title="常规12款全齐送小隐藏必中券；小隐藏2只全齐送大隐藏必中券">
+                          <span className={seriesCollectionProgress(state, s.id).setBonusClaimed ? 'text-emerald-300' : 'text-cyan-200/80'}>
+                            常规 {seriesCollectionProgress(state, s.id).baseOwned}/12{seriesCollectionProgress(state, s.id).setBonusClaimed ? '✓' : ''}
+                          </span>
+                          <span className={seriesCollectionProgress(state, s.id).spBonusClaimed ? 'text-emerald-300' : 'text-pink-200/80'}>
+                            SP {seriesCollectionProgress(state, s.id).spOwned}/2{seriesCollectionProgress(state, s.id).spBonusClaimed ? '✓' : ''}
+                          </span>
+                          <span className="text-white/35">｜{selected ? '正在播' : '点击切换'}</span>
+                        </div>
+                      ) : (
+                        <div className="mt-0.5 text-[10px] font-bold text-amber-200/65">🔒 达成生涯第 {s.unlockAt + 1} 站解锁</div>
+                      )}
                     </div>
                   </button>
                 );
@@ -1328,6 +1462,36 @@ export function App() {
             state={state}
             onClose={() => setInspectId(null)}
           />
+        )}
+        {careerOpen && (
+          <CareerModal key="career" state={state} onClose={() => setCareerOpen(false)} />
+        )}
+        {trophyOpen && (
+          <div className="fixed inset-0 z-[145] flex items-center justify-center bg-[radial-gradient(ellipse_at_center,#7c4a03_0%,#2b1905_55%,#0e0802_90%)] p-4" data-trophy="true">
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+              <div className="se-rays-disc se-spin-slow h-[900px] w-[900px] rounded-[50%] opacity-70" />
+            </div>
+            <motion.div
+              initial={{ scale: 0.5, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}
+              transition={{ type: 'spring', stiffness: 220, damping: 16 }}
+              className="relative z-10 flex max-w-lg flex-col items-center rounded-3xl border-4 border-amber-300 bg-black/45 p-8 text-center shadow-[0_0_80px_rgba(251,191,36,0.4)] backdrop-blur-md"
+            >
+              <div className="text-7xl se-float-bob">🏆</div>
+              <h2 className="mt-4 text-3xl font-black text-amber-300 drop-shadow">年度金麦主播诞生！</h2>
+              <p className="mt-2 text-sm font-bold text-amber-100/85">你从一个拆袋新人，一路完成心愿、集齐隐藏，终于捧起了金麦大奖杯！</p>
+              <div className="mt-4 grid w-full grid-cols-3 gap-2 rounded-2xl bg-white/5 p-3 text-xs">
+                <div><div className="text-white/50">图鉴收录</div><div className="mt-1 font-black text-white">{Object.keys(state.toys).length}/114</div></div>
+                <div><div className="text-white/50">心愿完成</div><div className="mt-1 font-black text-amber-300">{state.ordersDone}</div></div>
+                <div><div className="text-white/50">粉丝数</div><div className="mt-1 font-black text-pink-300">{formatNum(state.fans)}</div></div>
+              </div>
+              <button
+                onClick={() => setTrophyOpen(false)}
+                className="mt-6 rounded-2xl bg-gradient-to-r from-amber-300 to-yellow-400 px-8 py-3 text-base font-black text-[#3b2306] shadow-xl hover:brightness-110"
+              >
+                收下金杯 · 继续自由收集全图鉴
+              </button>
+            </motion.div>
+          </div>
         )}
         {confirmReset && (
           <div className="fixed inset-0 z-[170] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
