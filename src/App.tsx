@@ -1016,8 +1016,8 @@ export function App() {
         </button>
 
         <div className="flex w-[76px] flex-col justify-center gap-1">
-          <button onClick={() => handleBuyUpgrade('auto', 1)} className={`rounded-md border border-[#3b2a1e] px-1 py-0.5 text-center text-[10px] font-black ${s.autoLv > 0 ? 'bg-[#bfead7]' : 'bg-[#efe7da]'}`} title="自动拆袋机（点击购买/升级）">🤖 机Lv.{s.autoLv}</button>
-          <button onClick={() => handleBuyUpgrade('pairer', 1)} className={`rounded-md border border-[#3b2a1e] px-1 py-0.5 text-center text-[10px] font-black ${s.pairerLv > 0 ? 'bg-[#ffd84d]' : 'bg-[#efe7da]'}`} title="配对机械手（点击购买/升级）">🦾 手Lv.{s.pairerLv}</button>
+          <button onClick={() => handleBuyUpgrade('auto', 1)} className={`rounded-md border border-[#3b2a1e] px-1 py-0.5 text-center text-[10px] font-black ${s.autoLv > 0 ? 'bg-[#bfead7]' : 'bg-[#efe7da]'}`} title="自动拆袋机（点击购买/升级）">🤖机{s.autoLv}/{UPGRADE_MAX_LV.auto}</button>
+          <button onClick={() => handleBuyUpgrade('pairer', 1)} className={`rounded-md border border-[#3b2a1e] px-1 py-0.5 text-center text-[10px] font-black ${s.pairerLv > 0 ? 'bg-[#ffd84d]' : 'bg-[#efe7da]'}`} title="配对机械手（点击购买/升级）">🦾手{s.pairerLv}/{UPGRADE_MAX_LV.pairer}</button>
         </div>
       </div>
 
@@ -1147,7 +1147,7 @@ export function App() {
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-1">
                         <span className="text-xs font-black">{u.name}</span>
-                        <span className="rounded border border-[#3b2a1e] bg-[#efe4cf] px-1.5 text-[10px] font-black">Lv.{lv}</span>
+                        <span title={`当前等级 Lv.${lv}，等级上限 Lv.${UPGRADE_MAX_LV[u.key]}`} className="shrink-0 rounded border border-[#3b2a1e] bg-[#efe4cf] px-1.5 text-[10px] font-black tabular">Lv.{lv}/{UPGRADE_MAX_LV[u.key]}</span>
                       </div>
                       <div className="mt-0.5 text-[10px] font-bold leading-tight text-[#5b4329]">{info.effect}</div>
                     </div>
@@ -1783,8 +1783,8 @@ export function App() {
         </div>
       )}
 
-      {/* 弹窗层 */}
-      <AnimatePresence>
+      {/* 弹窗层：同步挂载/卸载（不用 AnimatePresence 等退场动画，关闭立即物理移除 DOM，杜绝隐形遮罩拦截点击） */}
+      <>
         {dexOpen && <DexModal key="dex" state={s} initialMode={dexOpen} suspended={inspectId !== null} onClose={() => setDexOpen(null)} onInspect={(id) => setInspectId(id)} />}
         {inspectId && <InspectModal key={`ins-${inspectId}`} itemId={inspectId} state={s} onClose={() => setInspectId(null)} />}
         {decorOpen && (
@@ -1959,7 +1959,7 @@ export function App() {
             </motion.div>
           </div>
         )}
-      </AnimatePresence>
+      </>
       {/* 分店扩张收纳弹窗 */}
       {branchOpen && (
         <div className="fixed inset-0 z-[115] flex items-center justify-center bg-[#3b2a1e]/45 p-4 backdrop-blur-[2px]" onClick={(e) => { if (e.target === e.currentTarget) setBranchOpen(false); }}>

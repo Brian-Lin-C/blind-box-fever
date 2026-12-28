@@ -39,7 +39,7 @@ export const InspectModal: React.FC<{
 
   return createPortal(
     <motion.div
-      initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+      initial={{ opacity: 0 }} animate={{ opacity: 1 }}
       data-inspect="true"
       className="fixed inset-0 z-[150] flex items-center justify-center overflow-y-auto bg-[#3b2a1e]/55 p-3 backdrop-blur-[3px]"
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}

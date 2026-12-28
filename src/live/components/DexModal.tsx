@@ -45,7 +45,7 @@ export const DexModal: React.FC<{
 
   return createPortal(
     <motion.div
-      initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+      initial={{ opacity: 0 }} animate={{ opacity: 1 }}
       data-dex="true"
       className="fixed inset-0 z-[110] flex items-center justify-center bg-[#3b2a1e]/45 p-2 sm:p-4 backdrop-blur-[2px]"
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
