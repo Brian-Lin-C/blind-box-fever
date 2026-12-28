@@ -46,7 +46,7 @@ export const SERIES_META: LiveSeriesMeta[] = [
 export const LIVE_SERIES_MAP: Record<SeriesId, LiveSeriesMeta> = Object.fromEntries(SERIES_META.map((s) => [s.id, s])) as Record<SeriesId, LiveSeriesMeta>;
 
 export function isSeriesUnlocked(s: LiveGameState, sid: SeriesId): boolean {
-  return s.careerStage >= LIVE_SERIES_MAP[sid].unlockAt;
+  return Array.isArray(s.unlockedSeries) ? s.unlockedSeries.includes(sid) : s.careerStage >= LIVE_SERIES_MAP[sid].unlockAt;
 }
 
 // 主播生涯关卡：每关单一明确目标，做完领奖并解锁新货盘

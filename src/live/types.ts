@@ -53,6 +53,13 @@ export interface LiveSettings {
   soundOn: boolean;
 }
 
+export interface LoopQuestInfo {
+  title: string;
+  target: number;
+  progress: number;
+  colorTarget?: number;
+}
+
 export interface WishOrder {
   id: number;
   type: 'color' | 'series' | 'rare' | 'meme';
@@ -87,6 +94,13 @@ export interface LiveGameState {
   seTickets: number; // 大隐藏必中券
   claimedSeriesSetBonus: string[]; // 已领常规 12 全齐奖的系列
   claimedSpSetBonus: string[]; // 已领小隐藏集齐必中券奖的系列
+  questIndex: number; // 单线主任务关卡（0..11 主线，>=12 进入自由循环任务）
+  questProgress: number; // 当前关已积累的进度
+  questBase: number; // 进入本关时的基线值
+  unlockedSeries: SeriesId[]; // 已解锁货盘列表
+  forceColorSeq: number[]; // 新手脚本指定颜色队列（用于前2袋必碰教学）
+  loopQuest?: LoopQuestInfo | null; // 通关主线后的单条循环悬赏
+  loopOrders?: number;
   streak: number; // 当前连中数（中许愿或对碰 +1，纯落空清零）
   lifetimeOpened: number; // 累计拆出只数（用于解锁货盘）
   lifetimePaid: number; // 累计付费买袋数
@@ -129,7 +143,8 @@ export interface RipEvent {
   orderHit?: boolean; // 本袋是否命中了心愿单
   orderCompleted?: WishOrder | null; // 本袋是否完成了一张心愿单
   milestones: string[]; // 本袋触发的重大里程碑（生涯晋升、集齐系列送必中券等）
-  trophyUnlocked?: boolean; // 达成第 5 站大隐藏目标，开启年度金麦盛典
+  trophyUnlocked?: boolean; // 达成主线终点，开启年度金麦盛典
+  questCompletedTitle?: string; // 本袋完成的主线任务标题
   ticketUsed?: 'sp' | 'se' | null; // 本袋消耗了必中券
   rentEvents: { rent: number; debtAdded: number }[]; // 本袋触发的坑位费结算
   waveSummary?: { paidBags: number; openedBags: number; pairs: number; betWin?: { label: string; win: boolean; stake: number; payout: number } }; // 若本袋后队列清空（一波完结）
