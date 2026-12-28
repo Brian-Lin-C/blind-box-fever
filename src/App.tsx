@@ -89,7 +89,6 @@ export function App() {
   modalOpenRef.current = dexOpen !== null || shopOpen || decorOpen || settingsOpen || inspectId !== null || reveal !== null || offlineReport !== null || showRoute;
 
   const holdingManualRef = useRef(false);
-  const pointerHandledRef = useRef(false);
   const lastManualAtRef = useRef(0);
   const lastRevealAtRef = useRef(0);
   const lastWishFxAtRef = useRef(0);
@@ -276,6 +275,8 @@ export function App() {
         dirty = true;
       }
 
+      // 弹窗打开时强制清除按住连拆标记，防止关弹窗后还在自动拆
+      if (modalOpenRef.current && holdingManualRef.current) holdingManualRef.current = false;
       // 手动按住慢慢连拆（0.85s 一袋，看清每一只公仔再碰）
       if (holdingManualRef.current && !modalOpenRef.current) {
         if (nowPerf - lastManualAtRef.current >= 850) {
@@ -436,9 +437,11 @@ export function App() {
   // 空格键拆袋
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
-      if (e.code === 'Escape') { setSelectedSlot(null); return; }
+      if (e.code === 'Escape') { setSelectedSlot(null); holdingManualRef.current = false; return; }
       if (e.code !== 'Space' || modalOpenRef.current) return;
       e.preventDefault();
+      // 按空格拆袋前把焦点从按钮上移走，彻底杜绝按钮原生 Space 激活导致的二次拆袋或误买升级
+      if (document.activeElement instanceof HTMLButtonElement) document.activeElement.blur();
       if (!sRef.current.currentOrder) {
         if (e.repeat) return;
         sRef.current.orderCooldownUntil = 0;
@@ -453,13 +456,30 @@ export function App() {
         manualSpawnOne();
       }
     };
-    const up = (e: KeyboardEvent) => { if (e.code === 'Space') holdingManualRef.current = false; };
+    const up = (e: KeyboardEvent) => { if (e.code === 'Space') { if (!modalOpenRef.current) e.preventDefault(); holdingManualRef.current = false; } };
     const blur = () => { holdingManualRef.current = false; };
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
     window.addEventListener('blur', blur);
     return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); window.removeEventListener('blur', blur); };
   }, [manualSpawnOne]);
+
+  // 兜底防卡连拆：无论在窗口哪个位置松开鼠标/触控/被取消（捕获阶段监听），立刻停止按住连拆！
+  useEffect(() => {
+    const stopHold = () => { holdingManualRef.current = false; };
+    window.addEventListener('pointerup', stopHold, true);
+    window.addEventListener('pointercancel', stopHold, true);
+    window.addEventListener('lostpointercapture', stopHold, true);
+    window.addEventListener('blur', stopHold);
+    document.addEventListener('visibilitychange', stopHold);
+    return () => {
+      window.removeEventListener('pointerup', stopHold, true);
+      window.removeEventListener('pointercancel', stopHold, true);
+      window.removeEventListener('lostpointercapture', stopHold, true);
+      window.removeEventListener('blur', stopHold);
+      document.removeEventListener('visibilitychange', stopHold);
+    };
+  }, []);
 
   useEffect(() => {
     const t = window.setInterval(() => saveIncState(sRef.current), 2000);
@@ -834,7 +854,7 @@ export function App() {
                 <div className="flex min-h-0 flex-col items-center justify-center gap-2.5">
                   {/* 盲袋堆 */}
                   <button
-                    onClick={() => manualSpawnOne()}
+                    onClick={(e) => { if (e.detail > 0) manualSpawnOne(); }}
                     title="点这摞盲袋也能拆袋上桌（碰对加拆后新袋会码到这摞上）"
                     className="sticker-card relative flex w-full flex-col items-center rounded-xl bg-[#fff8ea] px-1 pb-1.5 pt-2 transition hover:-translate-y-0.5"
                   >
@@ -1243,18 +1263,16 @@ export function App() {
               <button
                 data-main-action="spawn"
                 onPointerDown={(e) => {
+                  if (e.button !== 0) return; // 只响应鼠标左键
                   e.preventDefault();
-                  pointerHandledRef.current = true;
                   holdingManualRef.current = true;
                   lastManualAtRef.current = performance.now();
                   manualSpawnOne();
                 }}
                 onPointerUp={() => { holdingManualRef.current = false; }}
                 onPointerLeave={() => { holdingManualRef.current = false; }}
-                onClick={() => {
-                  if (pointerHandledRef.current) { pointerHandledRef.current = false; return; }
-                  manualSpawnOne();
-                }}
+                onPointerCancel={() => { holdingManualRef.current = false; }}
+                onContextMenu={(e) => e.preventDefault()}
                 className="sticker-btn-coral w-full shrink-0 rounded-2xl px-6 py-2.5 text-center"
               >
                 <div className="text-lg font-black tracking-wide">📦 拆盲袋上桌！（本单待拆 {curOrder.queue} 袋）</div>
