@@ -94,9 +94,9 @@ export function App() {
 
   const [tutorialStep, setTutorialStep] = useState<number>(() => (state.tutorialDone ? 99 : 0));
   const [branchOpen, setBranchOpen] = useState(false);
-  const [isDesktop, setIsDesktop] = useState(() => (typeof window !== 'undefined' ? window.innerWidth >= 1024 : true));
+  const [isDesktop, setIsDesktop] = useState(() => (typeof window !== 'undefined' ? window.innerWidth >= 1280 : true));
   useEffect(() => {
-    const onResize = () => setIsDesktop(window.innerWidth >= 1024);
+    const onResize = () => setIsDesktop(window.innerWidth >= 1280);
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
@@ -933,7 +933,7 @@ export function App() {
         </div>
         <div className="grid grid-cols-6 gap-1">
           {Array.from({ length: 12 }).map((_, i) => (
-            <div key={i} className="h-8">
+            <div key={i} className="h-8 sm:h-10">
               {renderShowcaseButtonItem(sortedShowcase[i], i, true)}
             </div>
           ))}
@@ -941,7 +941,7 @@ export function App() {
       </div>
 
       {/* 中部：全宽直播垫纸（大格子方便手指拖拽） */}
-      <div style={{ height: 'clamp(200px, 32dvh, 295px)', borderColor: rd.mat.innerBorder }} className="relative flex flex-col rounded-xl border-2 bg-[#fffdf8] p-1.5">
+      <div style={{ borderColor: rd.mat.innerBorder }} className="relative flex h-[clamp(210px,31dvh,290px)] flex-col rounded-xl border-2 bg-[#fffdf8] p-1.5 sm:h-[clamp(255px,34dvh,330px)]">
       <span className="pointer-events-none absolute -left-1.5 -top-1 h-3 w-8 -rotate-45 rounded-sm" style={{ background: rd.mat.tape }} />
       <span className="pointer-events-none absolute -right-1.5 -top-1 h-3 w-8 rotate-45 rounded-sm" style={{ background: rd.mat.tape }} />
       <span className="pointer-events-none absolute -bottom-1 -left-1.5 h-3 w-8 rotate-45 rounded-sm" style={{ background: rd.mat.tape }} />
@@ -1002,7 +1002,7 @@ export function App() {
   const bgUrl = `${import.meta.env.BASE_URL}art/misc/toy_shop_scene.webp`;
 
   return (
-  <div data-room-wall={rd.wallId} className="relative min-h-dvh-safe min-h-screen overflow-x-clip text-[#3b2a1e] lg:h-screen lg:overflow-hidden flex flex-col" style={{ backgroundImage: `linear-gradient(${rd.wall.overlayTop}, ${rd.wall.overlayBottom}), url(${bgUrl})`, backgroundSize: 'cover', backgroundPosition: 'center' }}>
+  <div data-room-wall={rd.wallId} className="relative min-h-dvh-safe min-h-screen overflow-x-clip text-[#3b2a1e] xl:h-screen xl:overflow-hidden flex flex-col" style={{ backgroundImage: `linear-gradient(${rd.wall.overlayTop}, ${rd.wall.overlayBottom}), url(${bgUrl})`, backgroundSize: 'cover', backgroundPosition: 'center' }}>
   {/* 顶部奶油贴纸招牌栏 */}
   <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b-[3px] border-[#3b2a1e] bg-[#fcf8f0] px-2.5 py-1.5 shadow-[0_4px_0_rgba(59,42,30,0.15)] lg:gap-3 lg:px-4 lg:py-2">
         <div className="flex items-center gap-3">
@@ -1049,9 +1049,9 @@ export function App() {
       </header>
 
       {/* 三栏主体 */}
-      <div className="relative z-10 flex min-h-0 flex-1 flex-col gap-2.5 overflow-visible p-2 lg:flex-row lg:gap-3 lg:overflow-hidden lg:p-3">
+      <div className="relative z-10 flex min-h-0 flex-1 flex-col items-center gap-2.5 overflow-visible p-2 xl:flex-row xl:items-stretch xl:gap-3 xl:overflow-hidden xl:p-3">
 
-        <aside data-workshop-panel="true" className={`sticker-panel order-2 flex w-full flex-col overflow-hidden rounded-3xl lg:order-none lg:w-[324px] ${showLeft ? '' : 'hidden'}`}>
+        <aside data-workshop-panel="true" className={`sticker-panel order-2 flex w-full max-w-[720px] flex-col overflow-hidden rounded-3xl xl:order-none xl:w-[300px] xl:max-w-none ${showLeft ? '' : 'hidden'}`}>
           <div className="flex shrink-0 items-center justify-between rounded-t-[22px] border-b-2 border-[#3b2a1e] bg-[#fff4cc] px-3.5 py-2">
             <h2 className="flex items-center gap-1.5 text-xs font-black"><Sparkles className="h-3.5 w-3.5 text-[#e8503a]" /> 升级工坊</h2>
             <div className="flex items-center gap-0.5 rounded-lg border-2 border-[#3b2a1e] bg-white p-0.5">
@@ -1072,7 +1072,7 @@ export function App() {
               <div className="h-full bg-gradient-to-r from-[#e8503a] to-[#ffb703]" style={{ width: `${Math.min(100, (managerProgressToNext(s).cur / Math.max(1, managerProgressToNext(s).need)) * 100)}%` }} />
             </div>
           </div>
-          <div data-workshop-list="true" className="min-h-0 flex-1 space-y-2 overflow-x-clip overflow-y-visible p-2.5 pb-4 lg:overflow-y-auto">
+          <div data-workshop-list="true" className="min-h-0 flex-1 space-y-2 overflow-x-clip overflow-y-visible p-2.5 pb-4 xl:overflow-y-auto">
             {UPGRADE_DEFS.filter((u) => isUpgradeUnlocked(s, u.key)).map((u) => {
               const lv = levelOf(s, u.key);
               const unlocked = isUpgradeUnlocked(s, u.key);
@@ -1175,7 +1175,7 @@ export function App() {
         </aside>
 
         {/* 中栏：顾客小票 + 暖木桌面大舞台 */}
-        <main className="order-1 flex min-w-0 w-full lg:w-auto flex-1 flex-col items-center justify-between gap-2 lg:order-none lg:min-h-0 lg:overflow-hidden">
+        <main className="order-1 flex w-full max-w-[720px] min-w-0 flex-col items-center justify-between gap-2 xl:order-none xl:min-h-0 xl:w-auto xl:max-w-none xl:flex-1 xl:overflow-hidden">
           {/* 顶部：当前顾客订单小票 + 直播间 LIVE 角标 */}
           <div className="w-full max-w-[860px] shrink-0">
             <AnimatePresence mode="wait">
@@ -1227,7 +1227,7 @@ export function App() {
                     </div>
                   ) : (
                     <>
-                  <div className="grid grid-cols-2 items-center gap-x-2 gap-y-1.5 lg:grid-cols-4 lg:gap-2">
+                  <div className="grid grid-cols-4 items-center gap-2">
                     <div className="flex min-w-0 items-center gap-2">
                       <div className="sticker-tag flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#ffe4ee] text-lg">{curOrder.avatar}</div>
                       <div className="min-w-0">
@@ -1345,17 +1345,17 @@ export function App() {
 
           {/* 中部：直播间桌面陈设现场（盲袋堆+呼唤铃 / 编号直播垫纸 / 亚克力展示架 / 公屏弹幕） */}
           {isDesktop ? (
-<div className="flex min-h-0 w-full max-w-[940px] flex-1 items-center justify-center overflow-hidden">
+<div data-stage-wrap="true" className="flex min-h-0 w-full max-w-[980px] flex-1 items-center justify-center overflow-hidden">
             <div
             data-wood-mat="true"
             data-room-mat={rd.matId}
-            style={{ height: 'clamp(285px, calc(100vh - 308px), 506px)', backgroundImage: rd.mat.bgImage, backgroundSize: rd.mat.bgSize, boxShadow: rd.mat.glowShadow }}
+            style={{ height: '100%', maxHeight: 540, backgroundImage: rd.mat.bgImage, backgroundSize: rd.mat.bgSize, boxShadow: rd.mat.glowShadow }}
             className="wood-mat relative flex min-h-0 w-full flex-col overflow-hidden rounded-[1.8rem] p-2.5 sm:p-3"
             >
               {/* 三列道具陈设 */}
               <div
                 className="grid min-h-0 flex-1 items-stretch gap-2.5"
-                style={{ gridTemplateColumns: 'clamp(78px, 8.5vw, 96px) minmax(0, 1fr) clamp(148px, 17vw, 188px)' }}
+                style={{ gridTemplateColumns: 'clamp(72px, 7.2vw, 96px) minmax(0, 1fr) clamp(136px, 13.5vw, 184px)' }}
               >
                 {/* 左列：未拆盲袋堆 + 呼唤铃 + 机器徽章 */}
                 <div className="flex min-h-0 flex-col items-center justify-center gap-2.5">
@@ -1494,12 +1494,12 @@ export function App() {
                     className="flex min-h-0 flex-1 flex-col justify-between gap-1 rounded-lg border border-white/90 p-1"
                     style={{ background: rd.rack.innerBg, boxShadow: 'inset 0 2px 8px rgba(255,255,255,0.85), 0 3px 8px rgba(59,42,30,0.08)' }}
                   >
-                    {[0, 1, 2].map((rowIdx) => {
-                      const rowItems = sortedShowcase.slice(rowIdx * 4, rowIdx * 4 + 4);
+                    {[0, 1, 2, 3].map((rowIdx) => {
+                      const rowItems = sortedShowcase.slice(rowIdx * 3, rowIdx * 3 + 3);
                       return (
                         <div key={rowIdx} className="relative flex min-h-0 flex-1 flex-col justify-end rounded-md border border-white/80 bg-white/40 px-0.5 pb-1 pt-0.5 shadow-[0_3px_4px_rgba(59,42,30,0.08)]">
-                          <div className="grid h-full grid-cols-4 items-end gap-0.5">
-                            {[0, 1, 2, 3].map((colIdx) => {
+                          <div className="grid h-full grid-cols-3 items-end gap-1">
+                            {[0, 1, 2].map((colIdx) => {
                               const p = rowItems[colIdx];
                               return (
                                 <div key={colIdx} className="relative flex h-full items-center justify-center">
@@ -1630,7 +1630,7 @@ export function App() {
         </main>
 
         {showRight && (
-        <aside className="order-3 flex w-full flex-col gap-2.5 lg:order-none lg:w-[284px] lg:overflow-y-auto" style={{ scrollbarWidth: 'none' }}>
+        <aside className="order-3 flex w-full max-w-[720px] flex-col gap-2.5 xl:order-none xl:w-[260px] xl:max-w-none xl:overflow-y-auto" style={{ scrollbarWidth: 'none' }}>
           {/* 当前目标 */}
           <div className="sticker-panel rounded-3xl bg-[#fff8dc] p-3.5">
             <div className="flex items-center justify-between text-xs font-black">
@@ -1927,9 +1927,16 @@ export function App() {
             ? { title: '同色碰对加拆', body: '把【相同衬卡底色】的两只拖到一起碰掉（或点第一只再点同色那只）！碰一对就会【加拆 1 袋】新盲袋！', targetSelector: `[data-slot="${fp[0]}"]`, extraSelectors: [`[data-slot="${fp[1]}"]`] }
             : { title: '凑出同色对子', body: '桌上还没有同底色对子，再点下方按钮拆几袋，有对子后碰掉它！', targetSelector: '[data-main-action="spawn"]' };
         } else if (tutorialStep === 2) {
-          guideMap[2] = { title: '镜头展示架', body: '拆到 SR、隐藏款或离谱高货会自动摆上这个展示架，不会被碰掉！结单时一起发货，还给你一笔高货展示奖。', targetSelector: '[data-showcase-rack]', showNextButton: true, nextLabel: '知道啦，继续 →' };
+          guideMap[2] = { title: '镜头展示架', body: '拆到 SR、隐藏款或离谱高货会自动摆上这个展示架，不会被碰掉！结单时一起发货，还给你一笔高货展示奖。', targetSelector: '[data-showcase-rack]', showNextButton: true, nextLabel: '知道啦 →' };
         } else if (tutorialStep === 3) {
-          guideMap[3] = { title: '结单发货赚第一桶金', body: '把待拆袋拆完、桌上没有同底色对子就会自动打包发货拿钱！来，把这一单做完领第一桶金吧！', targetSelector: '[data-main-action="spawn"], [data-main-action="finish"]' };
+          const fp3 = findPairOnBoard(s);
+          if (fp3) {
+            guideMap[3] = { title: '碰同色对子加速结单', body: '桌上有同底色对子！点这两只（或拖一起）碰掉它们，碰对还能加拆，清完自动发货领第一桶金！', targetSelector: `[data-slot="${fp3[0]}"]`, extraSelectors: [`[data-slot="${fp3[1]}"]`] };
+          } else if (s.currentOrder && s.currentOrder.queue > 0) {
+            guideMap[3] = { title: '拆完盲袋赚第一桶金', body: '点下方红按钮把盲袋拆上桌；拆出同底色就在垫子上碰掉，把这一单做完自动发货拿钱！', targetSelector: '[data-main-action="spawn"]' };
+          } else {
+            guideMap[3] = { title: '正在打包发货', body: '待拆袋清零、桌上也没有对子啦，正在给客人打包，稍等 1～2 秒金币自动到账！', targetSelector: '[data-main-action="finish"]' };
+          }
         } else if (tutorialStep === 4) {
           guideMap[4] = { title: '买升级晋升主播', body: '左栏升级工坊开张啦！点这里买下【配对机械手】帮你自动碰对。左栏主播等级靠买升级晋升，能解锁更多系统！', targetSelector: '[data-tut-buy-pairer]', placement: 'right' };
         } else {
