@@ -5,11 +5,11 @@ import { Minus, Plus, X, Sparkles } from 'lucide-react';
 import { HiddenAura } from '../../components/HiddenAura';
 import { TOY_MAP, SERIES_MAP } from '../../game/data';
 import { COLORS, QUALITY_LIVE, RARITY_INFO_LIVE, RARITY_SELL_MULT, MEME_MAP, MEME_GROUP_INFO, itemImageUrl, nextStarNeed, formatGold, LIVE_SERIES_MAP } from '../data';
-import type { LiveGameState } from '../types';
+import type { ToyRecord } from '../types';
 
 export const InspectModal: React.FC<{
   itemId: string;
-  state: LiveGameState;
+  state: { toys: Record<string, ToyRecord> };
   onClose: () => void;
 }> = ({ itemId, state, onClose }) => {
   const [zoom, setZoom] = useState(1);

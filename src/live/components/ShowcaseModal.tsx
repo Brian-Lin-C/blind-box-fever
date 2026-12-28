@@ -5,11 +5,11 @@ import { X, Check } from 'lucide-react';
 import { TOY_MAP } from '../../game/data';
 import { DECOR_ITEMS, DECOR_MAP, decoArtUrl } from '../../game/decor';
 import { RARITY_INFO_LIVE, QUALITY_LIVE, itemImageUrl, autoShowcaseIds, formatGold } from '../data';
-import type { LiveGameState } from '../types';
+import type { ToyRecord } from '../types';
 import { liveSfx } from '../sfx';
 
 export const ShowcaseModal: React.FC<{
-  state: LiveGameState;
+  state: { toys: Record<string, ToyRecord>; decorOwned: string[]; cash: number };
   onClose: () => void;
   onInspect: (id: string) => void;
   onBuyDecor: (id: string) => void;

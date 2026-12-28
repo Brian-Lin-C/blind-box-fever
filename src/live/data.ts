@@ -229,7 +229,7 @@ export function totalCharm(s: LiveGameState): number {
 }
 
 /** 背景墙自动陈列：展示你手上综合价值最高的 8 只宝贝 */
-export function autoShowcaseIds(s: LiveGameState): { id: string; star: number; q: number }[] {
+export function autoShowcaseIds(s: { toys: Record<string, { copies: number; star: number; bestQ: number }> }): { id: string; star: number; q: number }[] {
   return Object.entries(s.toys)
     .filter(([, r]) => r.copies > 0)
     .map(([id, r]) => {

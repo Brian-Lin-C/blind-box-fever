@@ -4,12 +4,12 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { X, Lock } from 'lucide-react';
 import { TOY_MAP, SERIES_MAP } from '../../game/data';
 import { SERIES_META, RARITY_INFO_LIVE, QUALITY_LIVE, MEME_LIST, MEME_GROUP_INFO, itemImageUrl, nextStarNeed } from '../data';
-import type { LiveGameState } from '../types';
+import type { ToyRecord } from '../types';
 import { HiddenAura } from '../../components/HiddenAura';
 import { liveSfx } from '../sfx';
 
 export const DexModal: React.FC<{
-  state: LiveGameState;
+  state: { toys: Record<string, ToyRecord> };
   initialMode?: 'normal' | 'meme';
   suspended?: boolean;
   onClose: () => void;
@@ -159,7 +159,7 @@ export const DexModal: React.FC<{
   );
 };
 
-const DexCard: React.FC<{ id: string; state: LiveGameState; onInspect: (id: string) => void }> = ({ id, state, onInspect }) => {
+const DexCard: React.FC<{ id: string; state: { toys: Record<string, ToyRecord> }; onInspect: (id: string) => void }> = ({ id, state, onInspect }) => {
   const toy = TOY_MAP[id];
   const meme = MEME_LIST.find((m) => m.id === id);
   const rec = state.toys[id];
