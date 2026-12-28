@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { BookOpen, Settings, Store, Sparkles, X } from 'lucide-react';
+import { BookOpen, Settings, Store, Sparkles, X, Palette } from 'lucide-react';
 import { TOY_MAP } from './game/data';
-import { DECOR_MAP } from './game/decor';
+
 import { INC_SERIES, INC_SERIES_MAP, INC_COLORS, incImgUrl, incBoxUrl, machineImg, fmtCN } from './inc/data';
 import {
   createIncState, loadIncState, saveIncState, spawnBag, pairSlots, autoPairOnce, findPairOnBoard,
@@ -18,7 +18,8 @@ import { liveSfx } from './live/sfx';
 import { DexModal } from './live/components/DexModal';
 import { TutorialGuide, type GuideStepView } from './components/TutorialGuide';
 import { InspectModal } from './live/components/InspectModal';
-import { ShowcaseModal } from './live/components/ShowcaseModal';
+import { RoomDecorModal } from './components/RoomDecorModal';
+import { buyRoomDecor, equipRoomDecor, equippedRoomDecor, roomDecorBonusPct } from './inc/roomDecor';
 import { RevealOverlay, type RevealPayload } from './live/components/RevealOverlay';
 import type { DropItem } from './live/types';
 import type { SeriesId } from './game/types';
@@ -122,6 +123,7 @@ export function App() {
     saveIncState(sRef.current);
     setTutorialStep(99);
     commit();
+    if (window.innerWidth < 1024) window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [commit]);
 
   const modalOpenRef = useRef(false);
@@ -602,6 +604,7 @@ export function App() {
 
   // 统计与派生
   const s = state;
+  const rd = equippedRoomDecor(s);
   const curOrder = s.currentOrder;
   const summary = s.lastOrderSummary;
   const shelfGroup = getShelfSlots(s);
@@ -917,11 +920,11 @@ export function App() {
 
   // 手机竖屏直播台：顶部横向亚克力展示架 -> 全宽大直播垫 -> 盲袋+按铃横条 -> 公屏弹幕
   const mobileStageJsx = (
-    <div data-wood-mat="true" className="wood-mat relative flex w-full flex-col gap-2 rounded-[1.4rem] p-2">
+    <div data-wood-mat="true" data-room-mat={rd.matId} className="wood-mat relative flex w-full flex-col gap-2 rounded-[1.4rem] p-2" style={{ backgroundImage: rd.mat.bgImage, backgroundSize: rd.mat.bgSize, boxShadow: rd.mat.glowShadow }}>
       {/* 顶部：横向镜头展示架（2 行 × 6 列，高货照样自动上架展示） */}
-      <div data-showcase-rack="true" className="rounded-xl border-2 border-[#d8cbb8] bg-[#fbf7ef] p-1.5 shadow-sm">
-        <div className="mb-1 flex items-center justify-between px-0.5 text-[10px] font-black">
-          <span className="rounded bg-[#ffd84d] px-1.5 text-[#3b2a1e]">✨ 镜头展示架</span>
+      <div data-showcase-rack="true" data-room-rack={rd.rackId} className="rounded-xl border-2 p-1.5 shadow-sm" style={{ borderColor: rd.rack.border, background: rd.rack.bg, boxShadow: rd.rack.glowShadow }}>
+      <div className="mb-1 flex items-center justify-between px-0.5 text-[10px] font-black">
+      <span className="rounded px-1.5" style={{ background: rd.rack.badgeBg, color: rd.rack.badgeText }}>✨ 镜头展示架</span>
           <span className="text-[#7d6b58]">高货 {s.showcase?.length || 0} 件 · 奖 <span className="text-[#d97706]">¥{fmtCN(showcaseBonusEst)}</span></span>
         </div>
         <div className="grid grid-cols-6 gap-1">
@@ -934,7 +937,11 @@ export function App() {
       </div>
 
       {/* 中部：全宽直播垫纸（大格子方便手指拖拽） */}
-      <div style={{ height: 'clamp(200px, 32dvh, 295px)' }} className="relative flex flex-col rounded-xl border-2 border-[#d8cbb8] bg-[#fffdf8] p-1.5">
+      <div style={{ height: 'clamp(200px, 32dvh, 295px)', borderColor: rd.mat.innerBorder }} className="relative flex flex-col rounded-xl border-2 bg-[#fffdf8] p-1.5">
+      <span className="pointer-events-none absolute -left-1.5 -top-1 h-3 w-8 -rotate-45 rounded-sm" style={{ background: rd.mat.tape }} />
+      <span className="pointer-events-none absolute -right-1.5 -top-1 h-3 w-8 rotate-45 rounded-sm" style={{ background: rd.mat.tape }} />
+      <span className="pointer-events-none absolute -bottom-1 -left-1.5 h-3 w-8 rotate-45 rounded-sm" style={{ background: rd.mat.tape }} />
+      <span className="pointer-events-none absolute -bottom-1 -right-1.5 h-3 w-8 -rotate-45 rounded-sm" style={{ background: rd.mat.tape }} />
         <div className="mb-1 flex shrink-0 items-center justify-between px-0.5 text-[9px] font-black text-[#7d6b58]">
           <span>直播垫 · 同底色碰对</span>
           <span className="rounded bg-[#fff4cc] px-1 text-[#b83a2a]">碰1加1·许愿+1·三连+2</span>
@@ -958,13 +965,22 @@ export function App() {
           </svg>
         </button>
 
-        <button onClick={ringBellManual} className="flex w-16 flex-col items-center justify-center rounded-xl border-2 border-[#3b2a1e] bg-white/80 py-0.5 shadow-[2px_2px_0_#3b2a1e] active:scale-95">
-          <motion.div key={bellFx.tick} initial={bellFx.tick > 0 ? { scaleY: 1.2, y: -2 } : false} animate={{ scaleY: 1, y: 0 }} transition={{ type: 'spring', stiffness: 700, damping: 14 }} className="h-8 w-9">
-            <svg viewBox="0 0 80 64" className="h-full w-full">
-              <ellipse cx="40" cy="54" rx="32" ry="7" fill="#334155" />
-              <path d="M14 49 C14 24, 66 24, 66 49 Z" fill="#e2e8f0" stroke="#334155" strokeWidth="3" />
-              <ellipse cx="40" cy="14" rx="10" ry="5" fill="#e8503a" stroke="#3b2a1e" strokeWidth="2" />
-            </svg>
+        <button onClick={ringBellManual} data-room-bell={rd.bellId} title="拍响呼唤铃！" className="flex w-16 flex-col items-center justify-center rounded-xl border-2 border-[#3b2a1e] bg-white/80 py-0.5 shadow-[2px_2px_0_#3b2a1e] active:scale-95">
+        <motion.div key={bellFx.tick} initial={bellFx.tick > 0 ? { scaleY: 1.2, y: -2 } : false} animate={{ scaleY: 1, y: 0 }} transition={{ type: 'spring', stiffness: 700, damping: 14 }} className="h-8 w-9">
+        <svg viewBox="0 0 80 64" className="h-full w-full">
+        <defs>
+        <linearGradient id="bellMetalLiveMob" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stopColor={rd.bell.d1} />
+        <stop offset="50%" stopColor={rd.bell.d2} />
+        <stop offset="100%" stopColor={rd.bell.d3} />
+        </linearGradient>
+        </defs>
+        <ellipse cx="40" cy="54" rx="32" ry="7" fill={rd.bell.baseOuter} />
+        <ellipse cx="40" cy="51" rx="29" ry="5.5" fill={rd.bell.baseInner} />
+        <path d="M13 49 C13 23, 67 23, 67 49 Z" fill="url(#bellMetalLiveMob)" stroke={rd.bell.stroke} strokeWidth="2.5" />
+        <path d="M22 44 C23 32, 32 28, 38 29" fill="none" stroke="#ffffff" strokeWidth="3.5" strokeLinecap="round" opacity="0.85" />
+        <ellipse cx="40" cy="14" rx="10" ry="5" fill={rd.bell.btn} stroke="#3b2a1e" strokeWidth="2" />
+        </svg>
           </motion.div>
           <span className="text-[9px] font-black text-[#6b5135]">按铃</span>
         </button>
@@ -982,9 +998,9 @@ export function App() {
   const bgUrl = `${import.meta.env.BASE_URL}art/misc/toy_shop_scene.webp`;
 
   return (
-    <div className="relative min-h-dvh-safe min-h-screen overflow-x-hidden text-[#3b2a1e] lg:h-screen lg:overflow-hidden flex flex-col" style={{ backgroundImage: `linear-gradient(rgba(252,248,240,0.45), rgba(252,244,226,0.35)), url(${bgUrl})`, backgroundSize: 'cover', backgroundPosition: 'center' }}>
-      {/* 顶部奶油贴纸招牌栏 */}
-      <header className="relative z-20 flex items-center justify-between gap-2 border-b-[3px] border-[#3b2a1e] bg-[#fcf8f0] px-2.5 py-1.5 shadow-[0_4px_0_rgba(59,42,30,0.15)] lg:gap-3 lg:px-4 lg:py-2">
+  <div data-room-wall={rd.wallId} className="relative min-h-dvh-safe min-h-screen overflow-x-clip text-[#3b2a1e] lg:h-screen lg:overflow-hidden flex flex-col" style={{ backgroundImage: `linear-gradient(${rd.wall.overlayTop}, ${rd.wall.overlayBottom}), url(${bgUrl})`, backgroundSize: 'cover', backgroundPosition: 'center' }}>
+  {/* 顶部奶油贴纸招牌栏 */}
+  <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b-[3px] border-[#3b2a1e] bg-[#fcf8f0] px-2.5 py-1.5 shadow-[0_4px_0_rgba(59,42,30,0.15)] lg:gap-3 lg:px-4 lg:py-2">
         <div className="flex items-center gap-3">
           <div className="sticker-tag hidden h-9 w-9 items-center justify-center rounded-2xl bg-[#ffd84d] text-lg sm:flex lg:h-10 lg:w-10 lg:text-xl">🧸</div>
           <div>
@@ -996,8 +1012,8 @@ export function App() {
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
-          <div className="sticker-tag shrink-0 whitespace-nowrap rounded-xl bg-[#ffd84d] px-2.5 py-0.5 text-center lg:rounded-2xl lg:px-5 lg:py-1.5">
+        <div className="flex items-center gap-1.5 lg:gap-3">
+        <div className="sticker-tag shrink-0 whitespace-nowrap rounded-xl bg-[#ffd84d] px-2 py-0.5 text-center lg:rounded-2xl lg:px-5 lg:py-1.5">
             <div className="whitespace-nowrap text-[9px] font-black text-[#6b4a1b] lg:text-[10px]"><span className="lg:hidden">小金库</span><span className="hidden lg:inline">我的小金库</span></div>
             <div className="tabular whitespace-nowrap text-lg font-black leading-tight lg:text-2xl">¥{fmtCN(displayCash)}</div>
           </div>
@@ -1009,19 +1025,21 @@ export function App() {
           )}
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5 lg:gap-2.5">
-          {s.tutorialDone && (
-            <>
-              <button onClick={() => { setDexOpen('normal'); setSelectedSlot(null); }} className="sticker-btn flex items-center gap-1 rounded-xl px-2 py-1.5 text-xs font-black lg:px-3.5 lg:py-2">
-                <BookOpen className="h-4 w-4" /><span className="hidden lg:inline">图鉴<span className="text-[#8c7a63]">{normalDexCount + memeDexCount}/114</span></span>
-              </button>
-              <button onClick={() => setShopOpen(true)} className="sticker-btn flex items-center gap-1 rounded-xl px-2 py-1.5 text-xs font-black lg:px-3.5 lg:py-2">
-                <Store className="h-4 w-4" /><span className="hidden lg:inline">货盘<span className="text-[#8c7a63]">{s.unlocked.length}/6</span></span>
-              </button>
-              <button onClick={() => setDecorOpen(true)} className="sticker-btn hidden rounded-xl px-3 py-2 text-xs font-black lg:block">🖼 装修</button>
-            </>
-          )}
-          <button onClick={startTutorial} className="sticker-btn-cream shrink-0 rounded-xl px-2 py-1.5 text-xs font-black lg:px-2.5 lg:py-2" title="打开 / 重看新手引导">{isDesktop ? '? 引导' : '?'}</button>
+        <div className="flex shrink-0 items-center gap-1 lg:gap-2.5">
+        {s.tutorialDone && (
+        <>
+        <button onClick={() => { setDexOpen('normal'); setSelectedSlot(null); }} className="sticker-btn flex items-center gap-1 rounded-xl px-1.5 py-1.5 text-xs font-black lg:px-3.5 lg:py-2" title="图鉴">
+        <BookOpen className="h-4 w-4" /><span className="hidden lg:inline">图鉴<span className="text-[#8c7a63]">{normalDexCount + memeDexCount}/114</span></span>
+        </button>
+        <button onClick={() => setShopOpen(true)} className="sticker-btn flex items-center gap-1 rounded-xl px-1.5 py-1.5 text-xs font-black lg:px-3.5 lg:py-2" title="货盘">
+        <Store className="h-4 w-4" /><span className="hidden lg:inline">货盘<span className="text-[#8c7a63]">{s.unlocked.length}/6</span></span>
+        </button>
+        <button onClick={() => setDecorOpen(true)} data-open-decor="true" title="直播间装修" className="sticker-btn flex items-center justify-center gap-1 rounded-xl px-1.5 py-1.5 text-xs font-black lg:px-3 lg:py-2">
+        <Palette className="h-4 w-4" /><span className="hidden lg:inline">装修</span>
+        </button>
+        </>
+        )}
+        <button onClick={startTutorial} className="sticker-btn-cream shrink-0 rounded-xl px-1.5 py-1.5 text-xs font-black lg:px-2.5 lg:py-2" title="打开 / 重看新手引导">{isDesktop ? '? 引导' : '?'}</button>
           <button onClick={() => setSettingsOpen(true)} className="sticker-btn flex h-8 w-8 items-center justify-center rounded-xl lg:h-9 lg:w-9"><Settings className="h-4 w-4" /></button>
         </div>
       </header>
@@ -1325,9 +1343,10 @@ export function App() {
           {isDesktop ? (
 <div className="flex min-h-0 w-full max-w-[940px] flex-1 items-center justify-center overflow-hidden">
             <div
-              data-wood-mat="true"
-              style={{ height: 'clamp(285px, calc(100vh - 308px), 506px)' }}
-              className="wood-mat relative flex min-h-0 w-full flex-col overflow-hidden rounded-[1.8rem] p-2.5 sm:p-3"
+            data-wood-mat="true"
+            data-room-mat={rd.matId}
+            style={{ height: 'clamp(285px, calc(100vh - 308px), 506px)', backgroundImage: rd.mat.bgImage, backgroundSize: rd.mat.bgSize, boxShadow: rd.mat.glowShadow }}
+            className="wood-mat relative flex min-h-0 w-full flex-col overflow-hidden rounded-[1.8rem] p-2.5 sm:p-3"
             >
               {/* 三列道具陈设 */}
               <div
@@ -1385,7 +1404,7 @@ export function App() {
                   </button>
 
                   {/* 呼唤铃（按铃） */}
-                  <button onClick={ringBellManual} title="拍响呼唤铃！（加拆时也会自动敲铃）" className="relative flex w-full flex-col items-center rounded-xl py-0.5 transition active:scale-95">
+                  <button onClick={ringBellManual} data-room-bell={rd.bellId} title="拍响呼唤铃！（加拆时也会自动敲铃）" className="relative flex w-full flex-col items-center rounded-xl py-0.5 transition active:scale-95">
                     {bellFx.showRing && (
                       <motion.div
                         key={`ring-${bellFx.tick}`}
@@ -1405,17 +1424,17 @@ export function App() {
                       <svg viewBox="0 0 80 64" className="h-full w-full drop-shadow-[2px_3px_0_rgba(59,42,30,0.35)]">
                         <defs>
                           <linearGradient id="bellMetalLive" x1="0" y1="0" x2="1" y2="1">
-                            <stop offset="0%" stopColor="#ffffff" />
-                            <stop offset="50%" stopColor="#e2e8f0" />
-                            <stop offset="100%" stopColor="#94a3b8" />
+                          <stop offset="0%" stopColor={rd.bell.d1} />
+                          <stop offset="50%" stopColor={rd.bell.d2} />
+                          <stop offset="100%" stopColor={rd.bell.d3} />
                           </linearGradient>
-                        </defs>
-                        <ellipse cx="40" cy="54" rx="34" ry="8" fill="#334155" />
-                        <ellipse cx="40" cy="51" rx="31" ry="6.5" fill="#64748b" />
-                        <path d="M13 49 C13 23, 67 23, 67 49 Z" fill="url(#bellMetalLive)" stroke="#334155" strokeWidth="2.5" />
-                        <path d="M22 44 C23 32, 32 28, 38 29" fill="none" stroke="#ffffff" strokeWidth="4" strokeLinecap="round" opacity="0.85" />
-                        <rect x="36" y="14" width="8" height="9" rx="2" fill="#475569" />
-                        <ellipse cx="40" cy="14" rx="10" ry="5" fill="#e8503a" stroke="#3b2a1e" strokeWidth="2" />
+                          </defs>
+                          <ellipse cx="40" cy="54" rx="34" ry="8" fill={rd.bell.baseOuter} />
+                          <ellipse cx="40" cy="51" rx="31" ry="6.5" fill={rd.bell.baseInner} />
+                          <path d="M13 49 C13 23, 67 23, 67 49 Z" fill="url(#bellMetalLive)" stroke={rd.bell.stroke} strokeWidth="2.5" />
+                          <path d="M22 44 C23 32, 32 28, 38 29" fill="none" stroke="#ffffff" strokeWidth="4" strokeLinecap="round" opacity="0.85" />
+                          <rect x="36" y="14" width="8" height="9" rx="2" fill={rd.bell.stem} />
+                          <ellipse cx="40" cy="14" rx="10" ry="5" fill={rd.bell.btn} stroke="#3b2a1e" strokeWidth="2" />
                       </svg>
                     </motion.div>
                     <span className="text-[9px] font-black text-[#6b5135]">呼唤铃（点我敲）</span>
@@ -1441,12 +1460,12 @@ export function App() {
                 </div>
 
                 {/* 中央：带胶带贴角的白色直播编号垫纸 */}
-                <div className="relative flex min-h-0 flex-col rounded-xl border-2 border-[#d8cbb8] bg-[#fffdf8] p-2 shadow-[inset_0_0_18px_rgba(180,150,100,0.12)]">
-                  {/* 四角透明胶带 */}
-                  <span className="pointer-events-none absolute -left-2 -top-1.5 h-4 w-10 -rotate-45 rounded-sm bg-[#e8d6a8]/65" />
-                  <span className="pointer-events-none absolute -right-2 -top-1.5 h-4 w-10 rotate-45 rounded-sm bg-[#e8d6a8]/65" />
-                  <span className="pointer-events-none absolute -bottom-1.5 -left-2 h-4 w-10 rotate-45 rounded-sm bg-[#e8d6a8]/65" />
-                  <span className="pointer-events-none absolute -bottom-1.5 -right-2 h-4 w-10 -rotate-45 rounded-sm bg-[#e8d6a8]/65" />
+                <div className="relative flex min-h-0 flex-col rounded-xl border-2 bg-[#fffdf8] p-2 shadow-[inset_0_0_18px_rgba(180,150,100,0.12)]" style={{ borderColor: rd.mat.innerBorder }}>
+                {/* 四角胶带（随桌垫配色变化） */}
+                <span className="pointer-events-none absolute -left-2 -top-1.5 h-4 w-10 -rotate-45 rounded-sm" style={{ background: rd.mat.tape }} />
+                <span className="pointer-events-none absolute -right-2 -top-1.5 h-4 w-10 rotate-45 rounded-sm" style={{ background: rd.mat.tape }} />
+                <span className="pointer-events-none absolute -bottom-1.5 -left-2 h-4 w-10 rotate-45 rounded-sm" style={{ background: rd.mat.tape }} />
+                <span className="pointer-events-none absolute -bottom-1.5 -right-2 h-4 w-10 -rotate-45 rounded-sm" style={{ background: rd.mat.tape }} />
 
                   {/* 垫纸标题 + A4 规则贴纸 */}
                   <div className="mb-1.5 flex shrink-0 items-center justify-between gap-2 pl-1">
@@ -1460,16 +1479,16 @@ export function App() {
                 </div>
 
                 {/* 右列：透明亚克力三层阶梯展示架（本单高货陈列，结单发货清空） */}
-                <div data-showcase-rack="true" className="flex min-h-0 flex-col rounded-xl border-2 border-[#d8cbb8] bg-[#fbf7ef] p-1.5 shadow-sm">
-                  <div className="mb-1 shrink-0 text-center">
-                    <div className="sticker-tag inline-block rounded-md bg-[#ffd84d] px-2 py-0 text-[10px] font-black">✨ 镜头展示架</div>
+                <div data-showcase-rack="true" data-room-rack={rd.rackId} className="flex min-h-0 flex-col rounded-xl border-2 p-1.5 shadow-sm" style={{ borderColor: rd.rack.border, background: rd.rack.bg, boxShadow: rd.rack.glowShadow }}>
+                <div className="mb-1 shrink-0 text-center">
+                <div className="sticker-tag inline-block rounded-md px-2 py-0 text-[10px] font-black" style={{ background: rd.rack.badgeBg, color: rd.rack.badgeText }}>✨ 镜头展示架</div>
                     <div className="mt-0.5 text-[8px] font-bold text-[#8c7a63]">本单高货陈列 · 结单发走</div>
                   </div>
 
                   {/* 亚克力三层架身（玻璃反光质感） */}
                   <div
                     className="flex min-h-0 flex-1 flex-col justify-between gap-1 rounded-lg border border-white/90 p-1"
-                    style={{ background: 'linear-gradient(135deg, rgba(255,255,255,0.92) 0%, rgba(226,240,252,0.55) 45%, rgba(255,255,255,0.85) 50%, rgba(232,244,255,0.5) 100%)', boxShadow: 'inset 0 2px 8px rgba(255,255,255,0.95), 0 3px 8px rgba(59,42,30,0.08)' }}
+                    style={{ background: rd.rack.innerBg, boxShadow: 'inset 0 2px 8px rgba(255,255,255,0.85), 0 3px 8px rgba(59,42,30,0.08)' }}
                   >
                     {[0, 1, 2].map((rowIdx) => {
                       const rowItems = sortedShowcase.slice(rowIdx * 4, rowIdx * 4 + 4);
@@ -1508,7 +1527,7 @@ export function App() {
                             })}
                           </div>
                           {/* 亚克力层板前沿高光挡边 */}
-                          <div className="pointer-events-none absolute bottom-0 left-0 right-0 h-[3px] rounded-b-md bg-gradient-to-r from-white/60 via-white to-white/60" />
+                          <div className="pointer-events-none absolute bottom-0 left-0 right-0 h-[3px] rounded-b-md" style={{ background: rd.rack.barColor }} />
                         </div>
                       );
                     })}
@@ -1656,13 +1675,20 @@ export function App() {
               {s.cash >= bCost && <span className="absolute -right-1 -top-1 h-3 w-3 rounded-full border-2 border-white bg-[#e8503a]" />}
             </button>
             <button onClick={() => setShowRoute(true)} className="sticker-btn rounded-2xl px-3 py-2.5 text-xs font-black">📖 玩法说明</button>
-          </div>
-        </aside>
+            </div>
+
+            <button onClick={() => setDecorOpen(true)} className="sticker-btn flex w-full items-center justify-between rounded-2xl bg-[#ffeef5] px-3 py-2.5 text-xs font-black transition hover:-translate-y-0.5">
+            <span className="flex items-center gap-1.5"><Palette className="h-3.5 w-3.5 text-[#e8503a]" /> 装修直播间</span>
+            <span className="rounded-md bg-white/85 px-1.5 py-0.5 text-[10px] text-[#1d8a5b]">
+            {roomDecorBonusPct(s) > 0 ? `收益 +${roomDecorBonusPct(s)}%` : '装扮还能涨收益'}
+            </span>
+            </button>
+            </aside>
         )}
       </div>
 
       {/* 顶部喜报横幅 */}
-      <div className="pointer-events-none fixed left-1/2 top-[72px] z-[90] w-full max-w-xl -translate-x-1/2 px-4">
+      <div className="pointer-events-none fixed left-1/2 z-[90] w-full max-w-xl -translate-x-1/2 px-4" style={{ top: isDesktop ? 72 : s.tutorialDone ? 58 : 182 }}>
         <AnimatePresence>
           {banner && (
             <motion.div key={banner.id} initial={{ y: -20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ opacity: 0 }} className={`sticker-tag whitespace-nowrap overflow-hidden text-ellipsis rounded-2xl px-4 py-2 text-center text-sm font-black ${banner.tone === 'green' ? 'bg-[#2cb67d] text-white' : banner.tone === 'coral' ? 'bg-[#e8503a] text-white' : 'bg-[#ffd84d] text-[#3b2a1e]'}`}>
@@ -1690,13 +1716,28 @@ export function App() {
       <AnimatePresence>
         {dexOpen && <DexModal key="dex" state={s} initialMode={dexOpen} suspended={inspectId !== null} onClose={() => setDexOpen(null)} onInspect={(id) => setInspectId(id)} />}
         {inspectId && <InspectModal key={`ins-${inspectId}`} itemId={inspectId} state={s} onClose={() => setInspectId(null)} />}
-        {decorOpen && <ShowcaseModal key="decor" state={s} onClose={() => setDecorOpen(false)} onInspect={(id) => setInspectId(id)} onBuyDecor={(id) => {
-          const d = DECOR_MAP[id];
-          if (d && !sRef.current.decorOwned.includes(id) && sRef.current.cash >= d.cost) {
-            sRef.current.cash -= d.cost; sRef.current.decorOwned.push(id);
-            liveSfx.upgrade(); commit();
-          }
-        }} />}
+        {decorOpen && (
+        <RoomDecorModal
+        key="room-decor"
+        state={s}
+        onClose={() => setDecorOpen(false)}
+        onBuy={(id) => {
+        if (buyRoomDecor(sRef.current, id)) {
+        liveSfx.upgrade();
+        saveIncState(sRef.current);
+        commit();
+        showBanner('🎨 新装修已换上！全店收益永久提升～', 'green');
+        }
+        }}
+        onEquip={(id) => {
+        if (equipRoomDecor(sRef.current, id)) {
+        liveSfx.click();
+        saveIncState(sRef.current);
+        commit();
+        }
+        }}
+        />
+        )}
         {reveal && <RevealOverlay key="rev" payload={reveal} suspended={inspectId !== null} onClose={() => setReveal(null)} onInspect={(id) => setInspectId(id)} />}
 
         {/* 货盘授权与接单偏好弹窗 */}
@@ -1708,8 +1749,11 @@ export function App() {
                   <h3 className="text-lg font-black">🛍 货盘授权与接单偏好</h3>
                   <p className="mt-0.5 text-xs font-bold text-[#7d6b58]">每位顾客会<b>指定点一个已解锁系列</b>来拆；新授权解锁的系列自动加入点单池！</p>
                 </div>
+                <div className="flex shrink-0 items-center gap-2">
+                <button onClick={() => { setShopOpen(false); setDecorOpen(true); }} className="sticker-btn flex items-center gap-1 rounded-xl px-2.5 py-2 text-xs font-black"><Palette className="h-3.5 w-3.5" /> 装修</button>
                 <button onClick={() => setShopOpen(false)} className="sticker-btn flex h-9 w-9 items-center justify-center rounded-xl"><X className="h-5 w-5" /></button>
-              </div>
+                </div>
+                </div>
 
               {/* 接单模式切换 */}
               <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-[#3b2a1e] bg-[#fff4cc] p-3">
@@ -1724,7 +1768,7 @@ export function App() {
                   >
                     🎲 随机接已解锁系列
                   </button>
-                  <button onClick={() => { setShopOpen(false); setDecorOpen(true); }} className="sticker-btn rounded-xl px-3 py-2 text-xs font-black">🖼 店铺装修</button>
+
                 </div>
               </div>
 

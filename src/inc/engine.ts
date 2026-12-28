@@ -5,6 +5,7 @@ import {
   MEME_MAP_INC, ORDER_TIERS, CUSTOMER_POOL, fmtCN, decorFameSum,
 } from './data';
 import type { IncState, UpgradeKey, BoardToy, SpawnResult, PairResult, CustomerOrder, CustomerPreview, OrderSummary } from './types';
+import { DEFAULT_ROOM_DECOR_EQUIPPED, roomDecorMult, ROOM_DECOR_MAP } from './roomDecor';
 
 export const INC_SAVE_KEY = 'zhubo_incremental_save_v2';
 const LEGACY_SAVE_KEY = 'zhubo_incremental_save_v1';
@@ -34,6 +35,7 @@ export function createIncState(): IncState {
     unlocked: ['forest'],
     toys: {},
     decorOwned: [],
+    decorEquipped: { ...DEFAULT_ROOM_DECOR_EQUIPPED },
     milestonesClaimed: [],
     board: Array(BOARD_SLOTS).fill(null),
     showcase: [],
@@ -80,6 +82,17 @@ export function loadIncState(): IncState {
     const isLegacy = !('currentOrder' in p) || typeof p.ordersDone !== 'number';
     const s: IncState = {
       ...init, ...p,
+      decorOwned: Array.isArray(p.decorOwned) ? p.decorOwned.filter((x) => typeof x === 'string') : [],
+      decorEquipped: (() => {
+        const merged = { ...DEFAULT_ROOM_DECOR_EQUIPPED, ...((p as unknown as { decorEquipped?: Record<string, string> }).decorEquipped || {}) };
+        for (const cat of ['wall', 'mat', 'rack', 'bell']) {
+          const id = merged[cat];
+          const d = ROOM_DECOR_MAP[id];
+          const ownedOk = d && (d.cost === 0 || (Array.isArray(p.decorOwned) && p.decorOwned.includes(id)));
+          if (!ownedOk || d!.cat !== cat) merged[cat] = DEFAULT_ROOM_DECOR_EQUIPPED[cat];
+        }
+        return merged;
+      })(),
       settings: { ...init.settings, ...(p.settings || {}) },
       // 老存档若已有进度，默认视为已完成引导（不突然糊脸）；可通过右上角 ? 按钮随时重看
       tutorialDone: typeof p.tutorialDone === 'boolean' ? p.tutorialDone : ((p.ordersDone || 0) > 0 || (p.lifetimeBags || 0) > 3 || (p.pairerLv || 0) > 0),
@@ -124,7 +137,7 @@ export function mechanicalActionsPerTurn(s: IncState): number { return s.pairerL
 export function pairerInterval(s: IncState): number { return s.pairerLv === 0 ? Infinity : Math.max(0.8, 2.2 * Math.pow(0.95, s.pairerLv - 1)); }
 // 订单收入倍率（底金、配对提成、小费、散件折算共享）
 export function managerMult(s: IncState): number { return 1 + (s.managerLevel - 1) * 0.5; } // 主播每级全场收益+50%
-export function profitMult(s: IncState): number { return (1 + s.profitLv * 0.12) * branchMult(s) * managerMult(s); }
+export function profitMult(s: IncState): number { return (1 + s.profitLv * 0.12) * branchMult(s) * managerMult(s) * roomDecorMult(s); }
 export function shelfEffMult(s: IncState): number { return (1 + s.shelfEffLv * 0.15 + decorFameSum(s) * 0.002) * branchMult(s) * managerMult(s); }
 export function slotCount(_s: IncState): number { return 12; } // 展柜展示位固定 12 格
 

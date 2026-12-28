@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence, type MotionStyle } from 'framer-motion';
 
@@ -35,11 +35,22 @@ export const TutorialGuide: React.FC<{
   const [hole, setHole] = useState<GuideRect | null>(null);
   const [vw, setVw] = useState(typeof window !== 'undefined' ? window.innerWidth : 1440);
   const [vh, setVh] = useState(typeof window !== 'undefined' ? window.innerHeight : 805);
+  const [topDockY, setTopDockY] = useState(56);
+  const topDockRef = useRef(56);
+
+  const isMobile = vw < 1024;
 
   useEffect(() => {
     const measure = () => {
-      setVw(window.innerWidth);
-      setVh(window.innerHeight);
+      const curVw = window.innerWidth;
+      const curVh = window.innerHeight;
+      setVw(curVw);
+      setVh(curVh);
+      const header = document.querySelector('header');
+      const hb = header ? header.getBoundingClientRect().bottom : 52;
+      const dockY = Math.max(6, Math.min(curVh * 0.25, hb + 4));
+      topDockRef.current = dockY;
+      setTopDockY(dockY);
       if (!view.targetSelector) { setHole(null); return; }
       const rects: GuideRect[] = [];
       const selectors = [view.targetSelector, ...(view.extraSelectors || [])];
@@ -56,31 +67,54 @@ export const TutorialGuide: React.FC<{
     measure();
     const t = window.setInterval(measure, 120);
     window.addEventListener('resize', measure);
-    return () => { window.clearInterval(t); window.removeEventListener('resize', measure); };
-  }, [view.targetSelector, view.extraSelectors]);
+    window.addEventListener('scroll', measure, true);
+    return () => {
+      window.clearInterval(t);
+      window.removeEventListener('resize', measure);
+      window.removeEventListener('scroll', measure, true);
+    };
+  }, [view.targetSelector, stepIndex]);
 
+  // 自动把引导目标滚到「气泡下方安全区」，绝不滚到气泡底下或被底边裁掉
   useEffect(() => {
     if (!view.targetSelector || view.placement === 'center') return;
-    const timer = window.setTimeout(() => {
+    const scrollIfNeeded = (smooth: boolean) => {
       const el = document.querySelector(view.targetSelector || '');
-      if (el) {
-        const r = el.getBoundingClientRect();
-        if (r.top < 70 || r.bottom > window.innerHeight - 40) {
-          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        }
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) return;
+      const mobile = window.innerWidth < 1024;
+      const safeTop = mobile ? topDockRef.current + 118 : 76;
+      const safeBottom = window.innerHeight - 16;
+      if (r.top < safeTop || r.bottom > safeBottom) {
+        const desiredCenter = (safeTop + safeBottom) / 2;
+        const curCenter = r.top + r.height / 2;
+        window.scrollBy({ top: curCenter - desiredCenter, behavior: smooth ? 'smooth' : 'auto' });
       }
-    }, 120);
-    return () => window.clearTimeout(timer);
-  }, [view.targetSelector, view.placement]);
+    };
+    const t1 = window.setTimeout(() => scrollIfNeeded(true), 160);
+    const t2 = window.setTimeout(() => scrollIfNeeded(false), 650);
+    return () => { window.clearTimeout(t1); window.clearTimeout(t2); };
+  }, [view.targetSelector, view.placement, isMobile, stepIndex]);
 
-  const bubbleW = Math.min(360, vw - 32);
+  const bubbleW = isMobile ? vw - 20 : Math.min(360, vw - 32);
+  const bubbleHEst = isMobile ? 106 : view.showNextButton ? 235 : 205;
   let bubbleStyle: MotionStyle = {};
   let fingerStyle: MotionStyle | null = null;
 
-  if (!hole || view.placement === 'center') {
+  if (isMobile) {
+    // 手机端所有步骤统一停靠在顶栏正下方的信息带（不遮公仔、不遮底部红按钮）
+    bubbleStyle = { left: 10, top: topDockY, width: bubbleW };
+    if (hole && view.placement !== 'center') {
+      const fy = Math.min(hole.y + hole.height - 14, Math.max(hole.y - 26, topDockY + bubbleHEst + 4));
+      fingerStyle = {
+        left: Math.max(8, Math.min(vw - 50, hole.x + hole.width - 40)),
+        top: Math.max(topDockY + bubbleHEst + 2, Math.min(vh - 52, fy)),
+      };
+    }
+  } else if (!hole || view.placement === 'center') {
     bubbleStyle = { left: (vw - bubbleW) / 2, top: Math.max(90, (vh - 230) / 2) };
   } else {
-    // 计算气泡放置位置，避免遮挡目标挖洞且保持在视口内
     const bubbleH = view.showNextButton ? 235 : 205;
     const aboveSpace = hole.y;
     const belowSpace = vh - (hole.y + hole.height);
@@ -96,14 +130,10 @@ export const TutorialGuide: React.FC<{
     else if (aboveSpace >= bubbleH + 20) by = hole.y - bubbleH - 14;
     else if (belowSpace >= bubbleH + 20) by = hole.y + hole.height + 14;
     else {
-      // 目标在屏幕左侧时气泡放右侧
       bx = Math.min(vw - bubbleW - 16, hole.x + hole.width + 18);
       by = Math.max(16, Math.min(vh - bubbleH - 16, hole.y + hole.height / 2 - bubbleH / 2));
     }
-    // 如果水平仍重叠目标且垂直也重叠，微调避免盖住目标
-    bubbleStyle = { left: bx, top: by };
-
-    // 手指放在目标挖洞上方偏右位置跳动
+    bubbleStyle = { left: bx, top: Math.max(12, Math.min(vh - bubbleH - 12, by)) };
     fingerStyle = {
       left: Math.min(vw - 50, hole.x + Math.min(hole.width * 0.6, hole.width - 24)),
       top: Math.max(8, hole.y - 28),
@@ -112,8 +142,8 @@ export const TutorialGuide: React.FC<{
 
   return createPortal(
     <div data-tutorial="true" className="pointer-events-none fixed inset-0 z-[200]">
-      {/* 聚光灯挖洞蒙层（不拦截鼠标，玩家直接操作真实按钮） */}
-      <svg className="absolute inset-0 h-full w-full">
+      {/* 聚光灯挖洞蒙层（不拦截鼠标/触屏，玩家直接操作真实按钮与公仔） */}
+      <svg className="pointer-events-none absolute inset-0 h-full w-full">
         <defs>
           <mask id="tut-hole-mask">
             <rect width="100%" height="100%" fill="white" />
@@ -122,10 +152,10 @@ export const TutorialGuide: React.FC<{
             )}
           </mask>
         </defs>
-        <rect width="100%" height="100%" fill="rgba(45, 30, 18, 0.48)" mask="url(#tut-hole-mask)" />
+        <rect width="100%" height="100%" fill={!hole || view.placement === 'center' ? 'rgba(45, 30, 18, 0.34)' : 'rgba(45, 30, 18, 0.48)'} mask="url(#tut-hole-mask)" />
       </svg>
 
-      {/* 金色虚线高亮框（呼吸跳动） */}
+      {/* 金色虚线高亮框 */}
       {hole && view.placement !== 'center' && (
         <motion.div
           animate={{ scale: [1, 1.03, 1] }}
@@ -135,7 +165,7 @@ export const TutorialGuide: React.FC<{
         />
       )}
 
-      {/* 卡通手指（SVG 绘制，不受 emoji 字体影响） */}
+      {/* 卡通手指 */}
       {fingerStyle && hole && view.placement !== 'center' && (
         <motion.div
           style={fingerStyle}
@@ -150,32 +180,44 @@ export const TutorialGuide: React.FC<{
         </motion.div>
       )}
 
-      {/* 奶油贴纸引导气泡（只有按钮区域可点） */}
+      {/* 奶油贴纸引导气泡：整张卡片 pointer-events-none 绝不挡点击，只有内部按钮可点！ */}
       <AnimatePresence mode="wait">
         <motion.div
           key={`${stepIndex}-${view.title}`}
-          initial={{ scale: 0.94, opacity: 0, y: 8 }}
+          initial={{ scale: 0.96, opacity: 0, y: 6 }}
           animate={{ scale: 1, opacity: 1, y: 0 }}
-          exit={{ scale: 0.96, opacity: 0 }}
-          transition={{ duration: 0.18 }}
-          style={{ ...bubbleStyle, width: bubbleW }}
-          className="sticker-panel pointer-events-auto absolute z-20 rounded-3xl bg-[#fcf8f0] p-4 text-[#3b2a1e] shadow-[6px_6px_0_#3b2a1e]"
+          exit={{ scale: 0.97, opacity: 0 }}
+          transition={{ duration: 0.16 }}
+          data-tutorial-bubble="true"
+          style={{ ...bubbleStyle, width: bubbleW, pointerEvents: 'none' }}
+          className="sticker-panel pointer-events-none absolute z-20 rounded-2xl bg-[#fcf8f0] p-2.5 text-[#3b2a1e] shadow-[5px_5px_0_#3b2a1e] sm:rounded-3xl sm:p-4 sm:shadow-[6px_6px_0_#3b2a1e]"
         >
-          <div className="flex items-center justify-between text-[11px] font-black text-[#e8503a]">
+          <div className="flex items-center justify-between text-[10px] font-black text-[#e8503a] sm:text-[11px]">
             <span>{stepIndex >= totalSteps ? '🎉 新手引导完成' : `新手引导 · 第 ${stepIndex + 1} / ${totalSteps} 步`}</span>
-            <span className="text-[#8c7a63]">{view.title}</span>
+            <span className="truncate pl-2 text-[#8c7a63]">{view.title}</span>
           </div>
-          <p className="mt-2 text-[13px] font-black leading-relaxed text-[#3b2a1e]">{view.body}</p>
-          <div className="mt-3 flex items-center justify-between gap-2">
-            <button onClick={onSkip} className="rounded-lg px-2 py-1 text-xs font-bold text-[#8c7a63] hover:bg-[#efe4cf]">
+          <p className="mt-1 text-xs font-black leading-snug text-[#3b2a1e] sm:mt-2 sm:text-[13px] sm:leading-relaxed">{view.body}</p>
+          <div className="mt-1.5 flex items-center justify-between gap-2 sm:mt-3">
+            <button
+              onClick={onSkip}
+              style={{ pointerEvents: 'auto' }}
+              className="pointer-events-auto cursor-pointer rounded-lg px-2 py-1 text-[11px] font-bold text-[#8c7a63] hover:bg-[#efe4cf] sm:text-xs"
+            >
               跳过引导
             </button>
             {view.showNextButton ? (
-              <button onClick={onNext} className="sticker-btn-coral rounded-xl px-5 py-2 text-xs font-black">
+              <button
+                onClick={onNext}
+                style={{ pointerEvents: 'auto' }}
+                className="sticker-btn-coral pointer-events-auto relative z-10 cursor-pointer rounded-xl px-3.5 py-1.5 text-xs font-black sm:px-5 sm:py-2"
+              >
                 {view.nextLabel || '知道啦 →'}
               </button>
             ) : (
-              <span className="rounded-lg bg-[#fff4cc] px-2 py-1 text-[10px] font-bold text-[#7d6b58]">👆 点高亮区域操作即可</span>
+              <>
+                <span className="text-xs font-black sm:hidden">👆 点高亮处</span>
+                <span className="hidden rounded-lg bg-[#fff4cc] px-2 py-1 text-[10px] font-bold text-[#7d6b58] sm:inline">👆 点高亮区域操作即可</span>
+              </>
             )}
           </div>
         </motion.div>

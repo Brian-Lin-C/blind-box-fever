@@ -106,6 +106,7 @@ export interface IncState {
   unlocked: SeriesId[];
   toys: Record<string, ToyRecord>;
   decorOwned: string[];
+  decorEquipped: Record<string, string>; // 直播间装修当前穿戴：wall / mat / rack / bell
   milestonesClaimed: string[];
   board: (BoardToy | null)[]; // 中央直播垫纸上的对碰公仔（仅普通款 N/R）
   showcase: ShowcaseItem[]; // 镜头前的亚克力展示架：本单高货陈列，结单发货后清空
