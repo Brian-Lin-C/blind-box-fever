@@ -25,11 +25,11 @@ export interface IncSeriesMeta {
 
 export const INC_SERIES: IncSeriesMeta[] = [
   { id: 'forest', name: '森林茶会', short: '森林', packPrice: 10, unlockCost: 0, accent: '#34d399', tagline: '奶油薄荷 · 软萌下午茶' },
-  { id: 'ocean', name: '深海果冻', short: '深海', packPrice: 40, unlockCost: 4500, accent: '#38bdf8', tagline: '半透果冻珠光 · Q弹海灵' },
-  { id: 'sweet', name: '甜心烘焙坊', short: '甜心', packPrice: 160, unlockCost: 75000, accent: '#f472b6', tagline: '草莓糖霜 · 甜心烘焙' },
-  { id: 'magma', name: '暗黑机甲', short: '机甲', packPrice: 700, unlockCost: 360000, accent: '#f43f5e', tagline: '黑金装甲 · 硬核帅萌' },
-  { id: 'astral', name: '星界神话', short: '星界', packPrice: 3000, unlockCost: 2800000, accent: '#c084fc', tagline: '紫金水晶 · 神话星辉' },
-  { id: 'cyber', name: '赛博霓虹', short: '赛博', packPrice: 15000, unlockCost: 26000000, accent: '#22d3ee', tagline: '霓虹夜光 · 赛博潮玩' },
+  { id: 'ocean', name: '深海果冻', short: '深海', packPrice: 40, unlockCost: 3450, accent: '#38bdf8', tagline: '半透果冻珠光 · Q弹海灵' },
+  { id: 'sweet', name: '甜心烘焙坊', short: '甜心', packPrice: 160, unlockCost: 18000, accent: '#f472b6', tagline: '草莓糖霜 · 甜心烘焙' },
+  { id: 'magma', name: '暗黑机甲', short: '机甲', packPrice: 700, unlockCost: 140000, accent: '#f43f5e', tagline: '黑金装甲 · 硬核帅萌' },
+  { id: 'astral', name: '星界神话', short: '星界', packPrice: 3000, unlockCost: 1400000, accent: '#c084fc', tagline: '紫金水晶 · 神话星辉' },
+  { id: 'cyber', name: '赛博霓虹', short: '赛博', packPrice: 15000, unlockCost: 30000000, accent: '#22d3ee', tagline: '霓虹夜光 · 赛博潮玩' },
 ];
 export const INC_SERIES_MAP: Record<SeriesId, IncSeriesMeta> = Object.fromEntries(INC_SERIES.map((s) => [s.id, s])) as Record<SeriesId, IncSeriesMeta>;
 
@@ -54,7 +54,7 @@ export const SELL_RARITY_MULT: Record<string, number> = { N: 0.42, R: 0.95, SR: 
 export const STAR_CHARM_MULT = [1, 1.25, 1.55, 1.9, 2.4];
 
 // 展柜每秒租金基准 = 所属系列袋价 * shelfUnit * starMult * qualityShelfMult
-export const SHELF_UNIT: Record<string, number> = { N: 0.012, R: 0.03, SR: 0.1, SP: 0.35, SE: 1.1, M: 0.05 };
+export const SHELF_UNIT: Record<string, number> = { N: 0.003, R: 0.008, SR: 0.025, SP: 0.09, SE: 0.28, M: 0.012 };
 export const Q_SHELF_MULT = [0.7, 0.85, 1.0, 1.2, 1.45];
 
 export const DUP_SHARDS: Record<string, number> = { N: 2, R: 3, SR: 6, SP: 15, SE: 30 };

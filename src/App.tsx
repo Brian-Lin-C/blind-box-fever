@@ -70,6 +70,7 @@ export function App() {
   modalOpenRef.current = dexOpen !== null || shopOpen || decorOpen || settingsOpen || inspectId !== null || reveal !== null || offlineReport !== null || showRoute;
 
   const holdingManualRef = useRef(false);
+  const pointerHandledRef = useRef(false);
   const lastManualAtRef = useRef(0);
   const lastRevealAtRef = useRef(0);
   const lastWishFxAtRef = useRef(0);
@@ -101,23 +102,19 @@ export function App() {
     const xB = (slotB % 4) * 25 + 12.5, yB = Math.floor(slotB / 4) * 33.333 + 16.666;
     const mx = (xA + xB) / 2, my = (yA + yB) / 2;
     const id = Date.now() + Math.random();
-    setMerges((prev) => [...prev.slice(-8), { id, slotA, slotB, xA, yA, xB, yB, mx, my, idA, idB, color, reward, combo, auto: isAuto, clearBonus, delayMs }]);
-    window.setTimeout(() => setMerges((prev) => prev.filter((m) => m.id !== id)), 860 + delayMs);
+    setMerges((prev) => [...prev.slice(-2), { id, slotA, slotB, xA, yA, xB, yB, mx, my, idA, idB, color, reward, combo, auto: isAuto, clearBonus, delayMs }]);
+    window.setTimeout(() => setMerges((prev) => prev.filter((m) => m.id !== id)), 1360 + delayMs);
   }, []);
 
   const playPairSuccess = useCallback((res: PairResult, isAuto: boolean, delayMs = 0) => {
     if (!res.ok) return;
     lastPairAtRef.current = Date.now();
     comboRef.current = res.combo;
-    if (delayMs > 0) {
-      window.setTimeout(() => {
-        liveSfx.bell(Math.min(10, res.combo + 1), true);
-        window.setTimeout(() => liveSfx.coin(), 120);
-      }, delayMs);
-    } else {
+    // 音效对齐 0.4s 飞拢动画：相撞时响铃，随后清脆收钱音
+    window.setTimeout(() => {
       liveSfx.bell(Math.min(10, res.combo + 1), true);
-      window.setTimeout(() => liveSfx.coin(), 140);
-    }
+      window.setTimeout(() => liveSfx.coin(), 130);
+    }, delayMs + 310);
     if (isAuto) setArmSwing((t) => t + 1);
     pushMergeAnim(res.slotA, res.slotB, res.idA, res.idB, res.color, res.reward, res.combo, isAuto, res.clearBonus || 0, delayMs);
     if (res.clearBonus) {
@@ -157,10 +154,10 @@ export function App() {
 
     if (res.wishHit) {
       const now = Date.now();
-      pushFloat(res.bonusAdded ? '🌟 中许愿色！加拆 1 袋！' : '🌟 中许愿色！', '#d97706', 50, 20, true);
-      if (now - lastWishFxAtRef.current > 350) {
+      if (now - lastWishFxAtRef.current > 900) {
         lastWishFxAtRef.current = now;
-        liveSfx.bell(8, true);
+        pushFloat(res.bonusAdded ? '🌟 许愿+1袋' : '🌟 许愿色', '#d97706', 50, 16, true);
+        liveSfx.bell(7, true);
       }
     }
 
@@ -205,9 +202,9 @@ export function App() {
         dirty = true;
       }
 
-      // 手动按住拆袋（0.26s 一袋节流）
+      // 手动按住慢慢连拆（0.85s 一袋，看清每一只公仔再碰）
       if (holdingManualRef.current && !modalOpenRef.current) {
-        if (nowPerf - lastManualAtRef.current >= 260) {
+        if (nowPerf - lastManualAtRef.current >= 850) {
           lastManualAtRef.current = nowPerf;
           if (manualSpawnOne()) dirty = true;
         }
@@ -257,10 +254,9 @@ export function App() {
       // 结单检测（本单拆完 + 桌上无对 + 缓冲结束）
       const sum = tryFinishOrder(s, nowMs);
       if (sum) {
-        liveSfx.se();
-        window.setTimeout(() => liveSfx.coin(), 150);
-        showBanner(`🎉 ${sum.avatar} ${sum.customerName} 满意收货！本单进账 +¥${fmtCN(sum.total)}`, 'green');
-        checkMilestonesSafe(s);
+        liveSfx.bell(6, true);
+        window.setTimeout(() => liveSfx.coin(), 220);
+        checkMilestonesSafe(s); // 里程碑达成横幅保留，普通结单信息集中显示在已发货小票上，不重复刷屏
         dirty = true;
       }
 
@@ -364,6 +360,14 @@ export function App() {
       if (e.code === 'Escape') { setSelectedSlot(null); return; }
       if (e.code !== 'Space' || modalOpenRef.current) return;
       e.preventDefault();
+      if (!sRef.current.currentOrder) {
+        if (e.repeat) return;
+        sRef.current.orderCooldownUntil = 0;
+        ensureCurrentOrder(sRef.current, Date.now());
+        liveSfx.click();
+        commit();
+        return;
+      }
       holdingManualRef.current = true;
       if (!e.repeat) {
         lastManualAtRef.current = performance.now();
@@ -494,10 +498,10 @@ export function App() {
               const canBuy = quote.count > 0 && !maxed;
               let effectLine = '';
               if (u.key === 'pairer') effectLine = lv === 0 ? '解锁后自动帮你碰同色公仔！' : `每 ${pairerInterval(s).toFixed(2)} 秒自动碰 1 对`;
-              else if (u.key === 'auto') effectLine = lv === 0 ? '自动拆当前订单的袋放上桌' : `自动拆袋速度 ${autoRate(s).toFixed(2)} 袋/秒`;
-              else if (u.key === 'profit') effectLine = `订单底金/提成/小费 +${Math.round(s.profitLv * 12)}%`;
+              else if (u.key === 'auto') effectLine = lv === 0 ? '自动拆当前订单的袋放上桌' : `每 ${(1 / autoRate(s)).toFixed(1)} 秒自动拆 1 袋上桌`;
+              else if (u.key === 'profit') effectLine = `订单底金/提成/小费 +${Math.round(s.profitLv * 8)}%`;
               else if (u.key === 'order') effectLine = lv === 0 ? '提升 17/30/45 袋大套餐占比' : `大套餐出现率提升 Lv.${lv}`;
-              else if (u.key === 'shelfEff') effectLine = `展柜每秒租金加成 +${Math.round(s.shelfEffLv * 12)}%`;
+              else if (u.key === 'shelfEff') effectLine = `展柜每秒租金加成 +${Math.round(s.shelfEffLv * 10)}%`;
               else effectLine = `隐藏款与精品品相概率提升 Lv.${lv}`;
 
               const highlight = (u.key === 'pairer' && lv === 0 && s.ordersDone >= 1) || (u.key === 'auto' && lv === 0 && s.pairerLv >= 1);
@@ -686,7 +690,7 @@ export function App() {
                     transition={s.autoLv > 0 ? { repeat: Infinity, duration: 0.5 } : {}}
                     className={`h-full w-full object-contain ${s.autoLv === 0 ? 'grayscale opacity-60' : ''}`}
                   />
-                  {s.autoLv === 0 && <span className="sticker-tag absolute bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-md bg-[#ffd84d] px-2 py-0.5 text-[10px] font-black">¥420 购置</span>}
+                  {s.autoLv === 0 && <span className="sticker-tag absolute bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-md bg-[#ffd84d] px-2 py-0.5 text-[10px] font-black">¥{fmtCN(upgradeQuote(s, 'auto', 1).cost)} 购置</span>}
                 </button>
                 <div className="text-[10px] font-black text-[#2b8a67]">Lv.{s.autoLv} · {autoRate(s).toFixed(2)}袋/秒</div>
               </div>
@@ -702,7 +706,7 @@ export function App() {
                       commit();
                     }
                   } else if (sRef.current.pairerLv === 0) {
-                    pushFloat('先结一单攒钱买机械手吧（¥150）', '#e8503a', 50, 40);
+                    pushFloat(`先攒钱解锁机械手（¥${fmtCN(upgradeQuote(sRef.current, 'pairer', 1).cost)}）`, '#e8503a', 50, 40);
                   }
                 }}
                 animate={armSwing > 0 ? { rotate: [0, -8, 6, -3, 0], scale: [1, 1.05, 1] } : {}}
@@ -723,7 +727,7 @@ export function App() {
                 <div className="text-[10px] font-black text-[#7d6b58]">
                   {s.pairerLv === 0 ? '点我解锁自动碰对' : `Lv.${s.pairerLv} · 每 ${pairerInterval(s).toFixed(2)}s 碰一对`}
                 </div>
-                {s.pairerLv === 0 && <span className="sticker-tag mt-1 inline-block rounded-md bg-[#ffd84d] px-2 py-0.5 text-[10px] font-black">¥150 解锁</span>}
+                {s.pairerLv === 0 && <span className="sticker-tag mt-1 inline-block rounded-md bg-[#ffd84d] px-2 py-0.5 text-[10px] font-black">¥{fmtCN(upgradeQuote(s, 'pairer', 1).cost)} 解锁</span>}
               </motion.div>
             </div>
 
@@ -804,22 +808,22 @@ export function App() {
                       <React.Fragment key={m.id}>
                         <motion.img
                           src={incImgUrl(m.idA)} alt=""
-                          initial={{ left: `${m.xA}%`, top: `${m.yA}%`, scale: 1.05, opacity: 0 }}
-                          animate={{ left: `${m.mx}%`, top: `${m.my}%`, scale: 0.4, opacity: [0, 1, 0] }}
-                          transition={{ duration: 0.26, delay: m.delayMs / 1000, ease: 'easeIn' }}
+                          initial={{ left: `${m.xA}%`, top: `${m.yA}%`, scale: 1.02, opacity: 0 }}
+                          animate={{ left: `${m.mx}%`, top: `${m.my}%`, scale: 0.5, opacity: [0, 1, 0] }}
+                          transition={{ duration: 0.4, delay: m.delayMs / 1000, ease: 'easeInOut' }}
                           className="absolute h-16 w-16 -translate-x-1/2 -translate-y-1/2 object-contain drop-shadow-lg"
                         />
                         <motion.img
                           src={incImgUrl(m.idB)} alt=""
-                          initial={{ left: `${m.xB}%`, top: `${m.yB}%`, scale: 1.05, opacity: 0 }}
-                          animate={{ left: `${m.mx}%`, top: `${m.my}%`, scale: 0.4, opacity: [0, 1, 0] }}
-                          transition={{ duration: 0.26, delay: m.delayMs / 1000, ease: 'easeIn' }}
+                          initial={{ left: `${m.xB}%`, top: `${m.yB}%`, scale: 1.02, opacity: 0 }}
+                          animate={{ left: `${m.mx}%`, top: `${m.my}%`, scale: 0.5, opacity: [0, 1, 0] }}
+                          transition={{ duration: 0.4, delay: m.delayMs / 1000, ease: 'easeInOut' }}
                           className="absolute h-16 w-16 -translate-x-1/2 -translate-y-1/2 object-contain drop-shadow-lg"
                         />
                         <motion.div
                           initial={{ left: `${m.mx}%`, top: `${m.my}%`, scale: 0.2, opacity: 0 }}
                           animate={{ scale: [0.2, 3.2], opacity: [0, 1, 0] }}
-                          transition={{ duration: 0.48, delay: m.delayMs / 1000 + 0.16 }}
+                          transition={{ duration: 0.6, delay: m.delayMs / 1000 + 0.36 }}
                           className="absolute h-16 w-16 -translate-x-1/2 -translate-y-1/2 rounded-full border-4 border-[#ffd84d]"
                         />
                         {[0, 45, 90, 135, 180, 225, 270, 315].map((deg) => {
@@ -832,7 +836,7 @@ export function App() {
                                 left: `${m.mx}%`, top: `${m.my}%`,
                                 ['--dx' as string]: `${Math.cos(rad) * 70}px`,
                                 ['--dy' as string]: `${Math.sin(rad) * 70}px`,
-                                animationDelay: `${m.delayMs / 1000 + 0.16}s`,
+                                animationDelay: `${m.delayMs / 1000 + 0.36}s`,
                                 animationFillMode: 'both',
                               }}
                             >✦</span>
@@ -840,12 +844,12 @@ export function App() {
                         })}
                         <motion.div
                           initial={{ left: `${m.mx}%`, top: `${m.my}%`, scale: 0, y: 0, opacity: 0 }}
-                          animate={{ scale: [0, 1.4, 1.1], y: [-10, -40, -88], opacity: [0, 1, 1, 0] }}
-                          transition={{ duration: 0.68, delay: m.delayMs / 1000 + 0.16 }}
+                          animate={{ scale: [0, 1.2, 1], y: [-6, -26, -56], opacity: [0, 1, 1, 0] }}
+                          transition={{ duration: 1.05, delay: m.delayMs / 1000 + 0.36, times: [0, 0.2, 0.75, 1] }}
                           className="absolute -translate-x-1/2 -translate-y-1/2 text-center"
                         >
-                          <div className="text-5xl drop-shadow-[0_4px_6px_rgba(59,42,30,0.3)]">🎁</div>
-                          <div className="whitespace-nowrap text-2xl font-black text-[#e8503a]" style={{ WebkitTextStroke: '3px #fffdf8', paintOrder: 'stroke fill' }}>
+                          <div className="text-4xl drop-shadow-[0_4px_6px_rgba(59,42,30,0.25)]">🎁</div>
+                          <div className="whitespace-nowrap text-xl font-black text-[#e8503a]" style={{ WebkitTextStroke: '3px #fffdf8', paintOrder: 'stroke fill' }}>
                             +¥{fmtCN(m.reward)}
                           </div>
                           <div className={`mt-0.5 inline-block rounded-md border border-[#3b2a1e] px-1.5 text-[10px] font-black ${m.clearBonus ? 'bg-[#ffd84d] text-[#3b2a1e]' : 'bg-white text-[#3b2a1e]'}`}>
@@ -882,17 +886,21 @@ export function App() {
                 data-main-action="spawn"
                 onPointerDown={(e) => {
                   e.preventDefault();
+                  pointerHandledRef.current = true;
                   holdingManualRef.current = true;
                   lastManualAtRef.current = performance.now();
                   manualSpawnOne();
                 }}
                 onPointerUp={() => { holdingManualRef.current = false; }}
                 onPointerLeave={() => { holdingManualRef.current = false; }}
-                onClick={(e) => { if (e.detail === 0) manualSpawnOne(); }}
+                onClick={() => {
+                  if (pointerHandledRef.current) { pointerHandledRef.current = false; return; }
+                  manualSpawnOne();
+                }}
                 className="sticker-btn-coral w-full shrink-0 rounded-2xl px-6 py-2.5 text-center"
               >
                 <div className="text-lg font-black tracking-wide">📦 拆盲袋上桌！（本单还剩 {curOrder.queue} 袋）</div>
-                <div className="text-[11px] font-bold text-[#ffe8df]">按住连拆 · 空格键也能拆 · 碰对提成先记小票，结单一次到账！</div>
+                <div className="text-[11px] font-bold text-[#ffe8df]">按住慢慢连拆 · 空格键也能拆 · 碰对提成先记小票，结单一起到账</div>
               </button>
             ) : curOrder ? (
               <button
@@ -908,9 +916,20 @@ export function App() {
                 </div>
               </button>
             ) : (
-              <button disabled className="sticker-btn w-full shrink-0 rounded-2xl px-6 py-2.5 text-center">
-                <div className="text-xl font-black tracking-wide">📦 快递打包中… 下一位顾客马上入座</div>
-                <div className="text-[11px] font-bold text-[#7d6b58]">排单制：一位顾客的盲袋全部拆完碰完就结单换人</div>
+              <button
+                data-main-action="next"
+                onClick={() => {
+                  sRef.current.orderCooldownUntil = 0;
+                  ensureCurrentOrder(sRef.current, Date.now());
+                  liveSfx.click();
+                  commit();
+                }}
+                className="sticker-btn-cream w-full shrink-0 rounded-2xl px-6 py-2.5 text-center"
+              >
+                <div className="text-lg font-black tracking-wide">⏭ 迎接下一位顾客（也可点上方空格键）</div>
+                <div className="text-[11px] font-bold text-[#6b4a1b]">
+                  上一单小票展示中（剩 {Math.max(0, (s.orderCooldownUntil - Date.now()) / 1000).toFixed(1)} 秒）· 想快点就点我直接接单
+                </div>
               </button>
             )}
             <div className="flex items-center gap-1.5 text-[11px] font-black text-[#5b4329]">
@@ -1125,7 +1144,7 @@ export function App() {
               <p className="mt-2">2️⃣ <b>衬卡底色就是配对色</b>：公仔下面垫着一张彩色内衬卡纸（整张卡片底色就是它！）。把<b>底色相同</b>的两只拖一起（或点第一只再点同色那只）碰掉！</p>
               <p className="mt-2">3️⃣ <b>加拆小惊喜</b>：拆中客人许愿色 <b>+1 袋</b>；桌面全部碰空「清台」<b>+3 袋</b>（每单加袋有上限，不会没完没了）。</p>
               <p className="mt-2">4️⃣ <b>结单换人拿钱</b>：这单盲袋全拆完、桌上也没对可碰时，剩下的散货连同包裹一起寄给客人，<b>底金 + 配对提成 + 小费一次性到账</b>，自动换下一位客人！</p>
-              <p className="mt-2">5️⃣ <b>放置增量</b>：买「配对机械手」自动碰对，买「自动拆袋机」自动拆袋，升级「套餐拉客」接更大套餐，展柜宝贝还帮你每秒收租！</p>
+              <p className="mt-2">5️⃣ <b>慢节奏放置</b>：每一袋都看得清再碰！买「配对机械手」自动碰对，买「自动拆袋机」自动拆袋；结单小票默认展示几秒供核对，想连轴转也可点「迎接下一位」或按空格立刻接下一单。</p>
               <button onClick={() => setShowRoute(false)} className="sticker-btn-coral mt-4 w-full rounded-xl py-2 font-black">明白啦！</button>
             </div>
           </div>
