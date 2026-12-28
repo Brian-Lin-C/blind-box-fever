@@ -33,6 +33,7 @@ export function createIncState(): IncState {
     decorOwned: [],
     milestonesClaimed: [],
     board: Array(BOARD_SLOTS).fill(null),
+    showcase: [],
     ordersDone: 0,
     currentOrder: null,
     nextQueue: [],
@@ -82,6 +83,7 @@ export function loadIncState(): IncState {
       nextQueue: Array.isArray(p.nextQueue) ? p.nextQueue : [],
       currentOrder: !isLegacy && p.currentOrder ? p.currentOrder : null,
       board: Array.isArray(p.board) && p.board.length === BOARD_SLOTS ? p.board.map((b, i) => (b ? { ...b, slot: i } : null)) : Array(BOARD_SLOTS).fill(null),
+      showcase: Array.isArray(p.showcase) ? p.showcase : [],
       lastOrderSummary: null,
       orderCooldownUntil: 0,
     };
@@ -205,6 +207,8 @@ export function makeOrderFromPreview(s: IncState, prev: CustomerPreview, forceWi
     spInOrder: 0,
     seInOrder: 0,
     lastActionAt: Date.now(),
+    rareRarities: [],
+    rareIds: [],
   };
 }
 
@@ -220,13 +224,29 @@ export function ensureCurrentOrder(s: IncState, now = Date.now(), forceFirstTier
 
 export function orderBaseFee(s: IncState, o: CustomerOrder): number {
   const tier = ORDER_TIERS[o.tierIdx] || ORDER_TIERS[1];
-  return o.packPrice * o.baseBags * tier.feeMult * 0.78 * profitMult(s);
+  return o.packPrice * o.baseBags * tier.feeMult * 0.52 * profitMult(s);
 }
 export function orderTip(s: IncState, o: CustomerOrder): number {
   const base = orderBaseFee(s, o);
   const rate = 0.25 + 0.025 * o.pairs + 0.012 * (o.bonusCap - o.bonusLeft) + o.tierIdx * 0.12 + o.tipBonus;
   return base * rate;
 }
+export function isShowcaseRarity(rarity: string): boolean {
+  return rarity === 'SR' || rarity === 'SP' || rarity === 'SE' || rarity === 'M';
+}
+/** 镜头展示架上每件高货给本单带来的「高货展示服务费」（袋价倍数） */
+export function showcaseUnitValue(rarity: string, packPrice: number): number {
+  if (rarity === 'SE') return packPrice * 25;
+  if (rarity === 'SP') return packPrice * 7;
+  if (rarity === 'SR') return packPrice * 1.3;
+  return packPrice * 1.2; // M 名场面
+}
+export function orderShowcaseBonus(s: IncState, o: CustomerOrder): number {
+  let sum = 0;
+  for (const r of (o.rareRarities || [])) sum += showcaseUnitValue(r, o.packPrice);
+  return sum * profitMult(s);
+}
+
 export function orderLeftoverValue(s: IncState, o: CustomerOrder, boardCount: number): number {
   return boardCount * o.packPrice * 0.15 * profitMult(s);
 }
@@ -235,7 +255,7 @@ export function orderEstimatedTotal(s: IncState): number {
   const o = s.currentOrder;
   if (!o) return 0;
   const bc = s.board.filter(Boolean).length;
-  return orderBaseFee(s, o) + o.pairCash + orderTip(s, o) + orderLeftoverValue(s, o, bc);
+  return orderBaseFee(s, o) + o.pairCash + orderTip(s, o) + orderLeftoverValue(s, o, bc) + orderShowcaseBonus(s, o);
 }
 
 /** 若满足结单条件（本单袋拆完 且 桌面无对可碰 且 过了缓冲期）则结单发货入账，返回结算小票 */
@@ -250,17 +270,20 @@ export function tryFinishOrder(s: IncState, now = Date.now()): OrderSummary | nu
   const pairCash = o.pairCash;
   const tip = orderTip(s, o);
   const leftover = orderLeftoverValue(s, o, bc);
-  const total = baseFee + pairCash + tip + leftover;
+  const showcaseBonus = orderShowcaseBonus(s, o);
+  const total = baseFee + pairCash + tip + leftover + showcaseBonus;
 
   s.cash += total;
   s.totalEarned += total;
   s.ordersDone++;
   s.lastOrderSummary = {
     customerName: o.customerName, avatar: o.avatar, packLabel: o.packLabel,
-    baseFee, pairCash, tip, leftover, total,
+    baseFee, pairCash, tip, leftover, showcaseBonus,
+    showcaseCount: (o.rareRarities || []).length, showcaseIds: (o.rareIds || []).slice(0, 12), total,
     bags: o.opened, pairs: o.pairs, wishHits: o.wishHits, clearHits: o.clearHits,
   };
   s.board = Array(BOARD_SLOTS).fill(null);
+  s.showcase = []; // 全部开完发货后镜头展示架清空，下一单重新展示！
   s.currentOrder = null;
   s.orderCooldownUntil = now + ORDER_REST_MS;
   ensureQueueFilled(s);
@@ -450,10 +473,37 @@ export function spawnBag(s: IncState, forceColor?: number): SpawnResult {
   rec.copies++;
   if (!t.isMeme && t.qIdx > rec.bestQ) rec.bestQ = t.qIdx;
   const isNew = rec.copies === 1;
-  if (t.rarity === 'SP') o.tipBonus += 0.25, o.spInOrder++;
-  if (t.rarity === 'SE') o.tipBonus += 1.2, o.seInOrder++;
+  if (t.rarity === 'SP') o.spInOrder++;
+  if (t.rarity === 'SE') o.seInOrder++;
 
-  const slotIndex = emptySlots[0]; // 按顺序摆上桌面（还原直播从左到右摆盘，整齐好认）
+  // 高货（SR/SP/SE/名场面）不进对碰垫纸，直接摆上镜头展示架给直播间观众看！
+  if (isShowcaseRarity(t.rarity)) {
+    o.rareRarities.push(t.rarity);
+    o.rareIds.push(t.id);
+    const entry = { uid: s.nextUid++, id: t.id, name: t.name, color, rarity: t.rarity, qIdx: t.qIdx };
+    const weight: Record<string, number> = { SE: 4, SP: 3, SR: 2, M: 1 };
+    if (!s.showcase || s.showcase.length < 12) {
+      s.showcase = [...(s.showcase || []), entry];
+    } else {
+      // 展示架满 12 件时保留价值最高的（其余照样计入 rareIds 拿展示奖励）
+      let minIdx = 0;
+      for (let i = 1; i < s.showcase.length; i++) {
+        if ((weight[s.showcase[i].rarity] || 1) < (weight[s.showcase[minIdx].rarity] || 1)) minIdx = i;
+      }
+      if ((weight[entry.rarity] || 1) > (weight[s.showcase[minIdx].rarity] || 1)) {
+        const next = [...s.showcase];
+        next[minIdx] = entry;
+        s.showcase = next;
+      }
+    }
+    return {
+      placed: false, slotIndex: -1, cashGain: 0, onShowcase: true,
+      rarity: t.rarity, isNew, isMeme: t.isMeme, id: t.id, name: t.name, color, qIdx: t.qIdx,
+      wishHit, bonusAdded,
+    };
+  }
+
+  const slotIndex = emptySlots[0]; // 普通款按顺序摆上直播垫纸
   const item: BoardToy = { uid: s.nextUid++, slot: slotIndex, id: t.id, name: t.name, color, isMeme: t.isMeme, rarity: t.rarity, qIdx: t.qIdx, star: 1 };
   s.board[slotIndex] = item;
 
@@ -658,6 +708,7 @@ export function applyOffline(s: IncState): { seconds: number; gain: number } | n
   s.cash += gain; s.totalEarned += gain;
   // 离线已按速率总结算，重置做了一半的当前单，防止本单提成重复发放
   s.board = Array(BOARD_SLOTS).fill(null);
+  s.showcase = [];
   s.currentOrder = null;
   s.lastOrderSummary = null;
   s.orderCooldownUntil = 0;

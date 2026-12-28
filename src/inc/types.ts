@@ -50,6 +50,8 @@ export interface CustomerOrder {
   spInOrder: number;
   seInOrder: number;
   lastActionAt: number; // 上次拆袋/碰对时间戳（用于结单前留缓冲）
+  rareRarities: string[]; // 本单拆出的高货稀有度列表（SR/SP/SE/M），结单算高货展示服务费
+  rareIds: string[]; // 本单拆出的高货 id 列表（用于结单展示合影）
 }
 
 export interface OrderSummary {
@@ -60,11 +62,23 @@ export interface OrderSummary {
   pairCash: number;
   tip: number;
   leftover: number;
+  showcaseBonus: number; // 镜头展示架高货服务费奖励（已包含在 total 内）
+  showcaseCount: number; // 本单拆出的高货件数
+  showcaseIds: string[]; // 本单高货 id（最多记录前 12 件用于发货小票合影）
   total: number;
   bags: number;
   pairs: number;
   wishHits: number;
   clearHits: number;
+}
+
+export interface ShowcaseItem {
+  uid: number;
+  id: string;
+  name: string;
+  color: number;
+  rarity: string;
+  qIdx: number;
 }
 
 export interface IncState {
@@ -86,7 +100,8 @@ export interface IncState {
   toys: Record<string, ToyRecord>;
   decorOwned: string[];
   milestonesClaimed: string[];
-  board: (BoardToy | null)[];
+  board: (BoardToy | null)[]; // 中央直播垫纸上的对碰公仔（仅普通款 N/R）
+  showcase: ShowcaseItem[]; // 镜头前的亚克力展示架：本单高货陈列，结单发货后清空
   ordersDone: number; // 累计结单发货数
   currentOrder: CustomerOrder | null;
   nextQueue: CustomerPreview[]; // 排队顾客预览（3位）
@@ -113,6 +128,7 @@ export interface SpawnResult {
   color: number;
   qIdx: number;
   wishHit?: boolean; // 是否拆中本单许愿衬卡色
+  onShowcase?: boolean; // 是否作为高货摆上了镜头展示架（不占用垫纸格子）
   bonusAdded?: number; // 本次实际加拆了几袋进本单
   outOfQueue?: boolean; // 本单袋子已拆完
   boardFull?: boolean; // 桌面已满放不下
