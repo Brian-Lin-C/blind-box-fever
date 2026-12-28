@@ -59,6 +59,20 @@ export const TutorialGuide: React.FC<{
     return () => { window.clearInterval(t); window.removeEventListener('resize', measure); };
   }, [view.targetSelector, view.extraSelectors]);
 
+  useEffect(() => {
+    if (!view.targetSelector || view.placement === 'center') return;
+    const timer = window.setTimeout(() => {
+      const el = document.querySelector(view.targetSelector || '');
+      if (el) {
+        const r = el.getBoundingClientRect();
+        if (r.top < 70 || r.bottom > window.innerHeight - 40) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      }
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [view.targetSelector, view.placement]);
+
   const bubbleW = Math.min(360, vw - 32);
   let bubbleStyle: MotionStyle = {};
   let fingerStyle: MotionStyle | null = null;
@@ -67,7 +81,7 @@ export const TutorialGuide: React.FC<{
     bubbleStyle = { left: (vw - bubbleW) / 2, top: Math.max(90, (vh - 230) / 2) };
   } else {
     // 计算气泡放置位置，避免遮挡目标挖洞且保持在视口内
-    const bubbleH = view.showNextButton ? 205 : 178;
+    const bubbleH = view.showNextButton ? 235 : 205;
     const aboveSpace = hole.y;
     const belowSpace = vh - (hole.y + hole.height);
     let bx = hole.x + hole.width / 2 - bubbleW / 2;

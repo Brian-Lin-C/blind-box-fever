@@ -47,13 +47,13 @@ export const DexModal: React.FC<{
     <motion.div
       initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
       data-dex="true"
-      className="fixed inset-0 z-[110] flex items-center justify-center bg-[#3b2a1e]/45 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-[110] flex items-center justify-center bg-[#3b2a1e]/45 p-2 sm:p-4 backdrop-blur-[2px]"
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
       <motion.div
         initial={{ scale: 0.94, y: 18 }} animate={{ scale: 1, y: 0 }}
         transition={{ type: 'spring', stiffness: 300, damping: 26 }}
-        className="flex h-[88vh] w-full max-w-6xl flex-col overflow-hidden rounded-3xl border-[3px] border-[#3b2a1e] bg-[#fcf8f0] text-[#3b2a1e] shadow-[7px_7px_0_#3b2a1e]"
+        className="flex h-[88dvh] w-full max-w-6xl flex-col overflow-hidden rounded-3xl border-[3px] border-[#3b2a1e] bg-[#fcf8f0] text-[#3b2a1e] shadow-[7px_7px_0_#3b2a1e]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b-2 border-[#3b2a1e] bg-[#fff4cc] px-6 py-3.5">
@@ -68,18 +68,18 @@ export const DexModal: React.FC<{
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 border-b-2 border-[#3b2a1e] bg-[#f6ead6] px-5 py-3">
+        <div className="flex flex-nowrap lg:flex-wrap items-center gap-2 overflow-x-auto border-b-2 border-[#3b2a1e] bg-[#f6ead6] px-3 sm:px-5 py-2.5">
           {SERIES_META.map((s) => {
             const ids = (Object.values(TOY_MAP) as (typeof TOY_MAP)[string][]).filter((t) => t.series === s.id);
             const got = ids.filter((t) => (state.toys[t.id]?.copies ?? 0) > 0).length;
             const active = tab === s.id;
             return (
-              <button key={s.id} onClick={() => { liveSfx.click(); setTab(s.id); }} className={`rounded-xl px-3 py-1.5 text-xs font-black ${active ? 'sticker-btn-coral' : 'sticker-btn'}`}>
+              <button key={s.id} onClick={() => { liveSfx.click(); setTab(s.id); }} className={`shrink-0 rounded-xl px-2.5 py-1.5 text-xs font-black ${active ? 'sticker-btn-coral' : 'sticker-btn'}`}>
                 {s.short} {got}/{ids.length}
               </button>
             );
           })}
-          <button onClick={() => { liveSfx.click(); setTab('meme'); }} className={`ml-auto rounded-xl px-4 py-1.5 text-xs font-black ${tab === 'meme' ? 'sticker-btn-coral' : 'sticker-btn-cream'}`}>
+          <button onClick={() => { liveSfx.click(); setTab('meme'); }} className={`ml-auto shrink-0 rounded-xl px-3 py-1.5 text-xs font-black ${tab === 'meme' ? 'sticker-btn-coral' : 'sticker-btn-cream'}`}>
             🎭 阴间图鉴 {ownedMemeCount}/24
           </button>
         </div>
@@ -96,14 +96,14 @@ export const DexModal: React.FC<{
           </div>
         )}
 
-        <div className="flex-1 overflow-y-auto p-5">
+        <div className="flex-1 overflow-y-auto p-2.5 sm:p-5">
           {tab !== 'meme' ? (
-            <div className="grid grid-cols-3 gap-3.5 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6">
+            <div className="grid grid-cols-3 gap-2 sm:gap-3.5 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6">
               {normalIds.map((id) => <DexCard key={id} id={id} state={state} onInspect={onInspect} />)}
             </div>
           ) : (
             <AnimatePresence mode="wait">
-              <motion.div key={memeFilter} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="grid grid-cols-3 gap-3.5 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6">
+              <motion.div key={memeFilter} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="grid grid-cols-3 gap-2 sm:gap-3.5 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6">
                 {memeItems.map((m) => <DexCard key={m.id} id={m.id} state={state} onInspect={onInspect} />)}
               </motion.div>
             </AnimatePresence>

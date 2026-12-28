@@ -89,6 +89,12 @@ export function App() {
 
   const [tutorialStep, setTutorialStep] = useState<number>(() => (state.tutorialDone ? 99 : 0));
   const [branchOpen, setBranchOpen] = useState(false);
+  const [isDesktop, setIsDesktop] = useState(() => (typeof window !== 'undefined' ? window.innerWidth >= 1024 : true));
+  useEffect(() => {
+    const onResize = () => setIsDesktop(window.innerWidth >= 1024);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
   const tutBaseRef = useRef({ pairCount: 0, ordersDone: 0 });
 
   const startTutorial = useCallback(() => {
@@ -680,443 +686,9 @@ export function App() {
   const showcaseBonusEst = curOrder ? orderShowcaseBonus(s, curOrder) : 0;
   const viewersText = viewers >= 10000 ? `${(viewers / 10000).toFixed(1)}万` : `${Math.round(viewers).toLocaleString()}`;
 
-  const bgUrl = `${import.meta.env.BASE_URL}art/misc/toy_shop_scene.webp`;
 
-  return (
-    <div className="relative min-h-screen text-[#3b2a1e] lg:h-screen lg:overflow-hidden flex flex-col" style={{ backgroundImage: `linear-gradient(rgba(252,248,240,0.45), rgba(252,244,226,0.35)), url(${bgUrl})`, backgroundSize: 'cover', backgroundPosition: 'center' }}>
-      {/* 顶部奶油贴纸招牌栏 */}
-      <header className="relative z-20 flex flex-wrap items-center justify-between gap-3 border-b-[3px] border-[#3b2a1e] bg-[#fcf8f0] px-4 py-2 shadow-[0_4px_0_rgba(59,42,30,0.15)]">
-        <div className="flex items-center gap-3">
-          <div className="sticker-tag flex h-10 w-10 items-center justify-center rounded-2xl bg-[#ffd84d] text-xl">🧸</div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-xl font-black tracking-tight">盲盒上头中</h1>
-              <span className="sticker-tag rounded-md bg-[#2cb67d] px-2 py-0.5 text-[10px] font-black text-white">直播对对碰 · 放置排单</span>
-            </div>
-            <div className="text-[11px] font-bold text-[#7d6b58]">{s.branches > 0 ? `已开 ${s.branches} 家分店 · ` : ''}主播 Lv.{s.managerLevel} · 直播间对对碰</div>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-3">
-          <div className="sticker-tag rounded-2xl bg-[#ffd84d] px-5 py-1.5 text-center">
-            <div className="text-[10px] font-black text-[#6b4a1b]">我的小金库</div>
-            <div className="tabular text-2xl font-black leading-tight">¥{fmtCN(displayCash)}</div>
-          </div>
-          {totalPS > 0.05 && (
-            <div className="sticker-tag rounded-2xl bg-[#bfead7] px-4 py-2 text-center" title="每秒挂机进账（含展柜租金与机器接单估算）">
-              <div className="text-[10px] font-black text-[#1d5c43]">{s.autoLv > 0 ? '挂机每秒进账' : '展柜每秒收租'}</div>
-              <div className="tabular text-xl font-black">+{fmtCN(totalPS)}<span className="text-xs">/秒</span></div>
-            </div>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          {s.tutorialDone && (
-            <>
-              <button onClick={() => { setDexOpen('normal'); setSelectedSlot(null); }} className="sticker-btn flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-black">
-                <BookOpen className="h-3.5 w-3.5" /> 图鉴 <span className="text-[#8c7a63]">{normalDexCount + memeDexCount}/114</span>
-              </button>
-              <button onClick={() => setShopOpen(true)} className="sticker-btn flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-black">
-                <Store className="h-3.5 w-3.5" /> 货盘 <span className="text-[#8c7a63]">{s.unlocked.length}/6</span>
-              </button>
-              <button onClick={() => setDecorOpen(true)} className="sticker-btn rounded-xl px-3 py-2 text-xs font-black">🖼 装修</button>
-            </>
-          )}
-          <button onClick={startTutorial} className="sticker-btn-cream rounded-xl px-2.5 py-2 text-xs font-black" title="打开 / 重看新手引导">? 引导</button>
-          <button onClick={() => setSettingsOpen(true)} className="sticker-btn flex h-9 w-9 items-center justify-center rounded-xl"><Settings className="h-4 w-4" /></button>
-        </div>
-      </header>
-
-      {/* 三栏主体 */}
-      <div className="relative z-10 flex min-h-0 flex-1 flex-col gap-3 overflow-hidden p-3 lg:flex-row">
-
-        <aside className={`sticker-panel flex w-full flex-col overflow-hidden rounded-3xl lg:w-[324px] ${showLeft ? '' : 'hidden'}`}>
-          <div className="flex items-center justify-between border-b-2 border-[#3b2a1e] bg-[#fff4cc] px-3.5 py-2">
-            <h2 className="flex items-center gap-1.5 text-xs font-black"><Sparkles className="h-3.5 w-3.5 text-[#e8503a]" /> 升级工坊</h2>
-            <div className="flex items-center gap-0.5 rounded-lg border-2 border-[#3b2a1e] bg-white p-0.5">
-              {([1, 10, 'max'] as const).map((m) => (
-                <button key={String(m)} onClick={() => setBuyMode(m)} className={`rounded px-1.5 py-0.5 text-[10px] font-black transition ${buyMode === m ? 'bg-[#e8503a] text-white' : 'text-[#7d6b58]'}`}>
-                  {m === 'max' ? 'MAX' : `×${m}`}
-                </button>
-              ))}
-            </div>
-          </div>
-          {/* 紧凑主播晋升进度（不占两大块文字） */}
-          <div className="border-b-2 border-[#3b2a1e] bg-[#ffeef5] px-3 py-2">
-            <div className="flex items-center justify-between text-[11px] font-black">
-              <span>主播 Lv.{s.managerLevel} <span className="text-[#e8503a]">(全场+{Math.round((managerMult(s) - 1) * 100)}%)</span></span>
-              <span className="text-[10px] text-[#7d1d4d]">{s.managerLevel >= 15 ? '已满级' : `再买 ${managerProgressToNext(s).need - managerProgressToNext(s).cur} 级晋升`}</span>
-            </div>
-            <div className="mt-1 h-2 overflow-hidden rounded-full border border-[#3b2a1e] bg-white">
-              <div className="h-full bg-gradient-to-r from-[#e8503a] to-[#ffb703]" style={{ width: `${Math.min(100, (managerProgressToNext(s).cur / Math.max(1, managerProgressToNext(s).need)) * 100)}%` }} />
-            </div>
-          </div>
-          <div className="flex-1 space-y-2 overflow-y-auto p-2.5">
-            {UPGRADE_DEFS.filter((u) => isUpgradeUnlocked(s, u.key)).map((u) => {
-              const lv = levelOf(s, u.key);
-              const unlocked = isUpgradeUnlocked(s, u.key);
-              const quote = upgradeQuote(s, u.key, buyMode);
-              const maxed = Boolean(quote.maxed) || lv >= UPGRADE_MAX_LV[u.key];
-              const canBuy = unlocked && quote.count > 0 && !maxed;
-              const info = upgradeEffectInfo(s, u.key);
-              const flashThis = upFlash && upFlash.key === u.key;
-              const reqMg = UPGRADE_UNLOCK_MANAGER_LV[u.key];
-
-              if (!unlocked) {
-                return (
-                  <div key={u.key} className="rounded-2xl border-2 border-dashed border-[#9c8b78] bg-[#f1ebdf] p-2 opacity-90">
-                    <div className="flex items-center gap-2.5">
-                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#e5dccb] text-xl">★</div>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-black text-[#6b5b4b]">{u.name}</span>
-                          <span className="rounded bg-[#e8503a] px-1.5 py-0.5 text-[9px] font-black text-white">主播 Lv.{reqMg} 解锁</span>
-                        </div>
-                        <div className="mt-0.5 text-[10px] font-bold text-[#7d6b58]">晋升主播 Lv.{reqMg} 即可解锁此系统！</div>
-                      </div>
-                    </div>
-                    <button disabled className="sticker-btn mt-1.5 w-full rounded-xl py-1 text-xs font-black">🔒 先把机器升级冲主播等级</button>
-                  </div>
-                );
-              }
-
-              return (
-                <motion.div
-                  key={u.key}
-                  animate={flashThis ? { scale: [1, 1.05, 1], rotate: [0, -1, 1, 0] } : {}}
-                  transition={{ duration: 0.35 }}
-                  className={`rounded-2xl border-2 border-[#3b2a1e] bg-[#fffdf8] p-2 shadow-[3px_3px_0_#3b2a1e] ${info.highlight ? 'bg-[#fff6da] ring-2 ring-[#ffd84d]' : ''}`}
-                >
-                  <div className="flex items-start gap-2">
-                    <div className="sticker-tag flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#fff4cc] text-xl">{u.icon}</div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="text-xs font-black">{u.name}</span>
-                        <span className="rounded border border-[#3b2a1e] bg-[#efe4cf] px-1.5 text-[10px] font-black">Lv.{lv}</span>
-                      </div>
-                      <div className="mt-0.5 text-[10px] font-bold leading-tight text-[#5b4329]">{info.effect}</div>
-                    </div>
-                  </div>
-                  <div className={`mt-1.5 rounded-lg border px-1.5 py-0.5 text-[10px] font-black leading-tight ${info.highlight ? 'border-[#d97706] bg-[#ffe48a] text-[#7c4a03]' : 'border-[#c8b69b] bg-[#f5efe3] text-[#6b5b4b]'}`}>
-                    {info.nextUnlockText}
-                  </div>
-                  <button
-                    disabled={!canBuy}
-                    onClick={() => handleBuyUpgrade(u.key, buyMode)}
-                    data-tut-buy-pairer={u.key === 'pairer' ? '1' : undefined}
-                    className={`mt-1.5 w-full rounded-xl py-1 text-xs font-black ${canBuy || maxed ? 'sticker-btn-mint' : 'sticker-btn'}`}
-                  >
-                    {maxed ? '✓ 已满级 MAX' : (lv === 0 && (u.key === 'pairer' || u.key === 'auto')) ? `${u.key === 'pairer' ? '购置解锁' : '购置机器'} · ¥${fmtCN(quote.cost)}` : `${quote.count > 1 ? `连升${quote.count}级` : '升级'} · ¥${fmtCN(quote.cost)}`}
-                  </button>
-                </motion.div>
-              );
-            })}
-
-
-            {(() => {
-              const lockedItems = UPGRADE_DEFS.filter((u) => !isUpgradeUnlocked(s, u.key));
-              if (lockedItems.length === 0) return null;
-              const minLv = Math.min(...lockedItems.map((u) => UPGRADE_UNLOCK_MANAGER_LV[u.key]));
-              const names = lockedItems.filter((u) => UPGRADE_UNLOCK_MANAGER_LV[u.key] === minLv).map((u) => u.name).join('、');
-              return (
-                <div className="rounded-xl border border-dashed border-[#a8957c] bg-[#f3ede2] px-2.5 py-2 text-[10px] font-bold text-[#6b5b4b]">
-                  <div className="font-black text-[#7d5a2b]">🔒 主播 Lv.{minLv} 解锁：{names}</div>
-                  <div className="mt-0.5">多买上方升级晋升主播即可自动解锁</div>
-                </div>
-              );
-            })()}
-            {nextLocked ? (
-              <div className="rounded-2xl border-2 border-[#3b2a1e] bg-[#fff4cc] p-3 shadow-[3px_3px_0_#3b2a1e]">
-                <div className="flex items-center gap-2.5">
-                  <img src={incBoxUrl(nextLocked.id)} alt="" className="h-11 w-11 object-contain drop-shadow" />
-                  <div>
-                    <div className="text-xs font-black">新货盘：{nextLocked.name}</div>
-                    <div className="text-[10px] font-bold text-[#7d6b58]">解锁后顾客会点它！袋价 ¥{fmtCN(nextLocked.packPrice)}</div>
-                  </div>
-                </div>
-                <button
-                  disabled={!canUnlockSeries(s, nextLocked.id)}
-                  onClick={() => {
-                    if (unlockSeries(sRef.current, nextLocked.id)) {
-                      liveSfx.se();
-                      showBanner(`🎉 新货盘「${nextLocked.name}」已加入顾客点单池！后续顾客会随机点到它～`, 'green');
-                      commit();
-                    }
-                  }}
-                  className={`mt-2.5 w-full rounded-xl py-2 text-xs font-black ${canUnlockSeries(s, nextLocked.id) ? 'sticker-btn-coral' : 'sticker-btn'}`}
-                >
-                  授权解锁 ¥{fmtCN(nextLocked.unlockCost)}
-                </button>
-              </div>
-            ) : (
-              <div className="rounded-2xl border-2 border-[#2cb67d] bg-[#e9f9f0] p-3 text-center text-xs font-black text-[#1d5c43]">✅ 6 盘货盘全部解锁！</div>
-            )}          </div>
-        </aside>
-
-        {/* 中栏：顾客小票 + 暖木桌面大舞台 */}
-        <main className="flex min-w-0 min-h-0 flex-1 flex-col items-center justify-between gap-2 overflow-hidden">
-          {/* 顶部：当前顾客订单小票 + 直播间 LIVE 角标 */}
-          <div className="w-full max-w-[860px] shrink-0">
-            <AnimatePresence mode="wait">
-              {curOrder ? (
-                <motion.div
-                  key={`order-${curOrder.customerName}-${s.ordersDone}`}
-                  initial={{ y: -12, opacity: 0 }}
-                  animate={{ y: 0, opacity: 1 }}
-                  exit={{ y: -12, opacity: 0 }}
-                  transition={{ duration: 0.22 }}
-                  data-order-ticket="true"
-                  className="sticker-panel relative rounded-3xl bg-[#fffcf6] px-4 pb-2 pt-2"
-                >
-                  <div className="grid grid-cols-4 items-center gap-2">
-                    <div className="flex min-w-0 items-center gap-2">
-                      <div className="sticker-tag flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#ffe4ee] text-lg">{curOrder.avatar}</div>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1">
-                          <span className="truncate text-xs font-black">{curOrder.customerName}</span>
-                          <span className="shrink-0 rounded-md border border-[#3b2a1e] px-1 text-[9px] font-black text-[#3b2a1e]" style={{ background: INC_SERIES_MAP[curOrder.seriesId].accent }} title={`客人指定要拆「${INC_SERIES_MAP[curOrder.seriesId].name}」`}>
-                            {INC_SERIES_MAP[curOrder.seriesId].short}
-                          </span>
-                        </div>
-                        <div className="mt-0.5 flex items-center gap-1">
-                          <span className="sticker-tag rounded bg-[#ffd84d] px-1.5 py-0 text-[10px] font-black">{curOrder.packLabel}</span>
-                          <span className="shrink-0 rounded bg-[#e8503a] px-1 py-0 text-[8px] font-black text-white">●LIVE {viewersText}</span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="min-w-0 text-center">
-                      <div className="text-[9px] font-black text-[#7d6b58]">🎯 许愿衬卡色</div>
-                      <div className="mt-0.5 flex items-center justify-center gap-1 whitespace-nowrap rounded-lg border-2 px-1.5 py-0.5 text-[11px] font-black shadow-[2px_2px_0_#3b2a1e]" style={{ background: INC_COLORS[curOrder.wishColor].bg, color: INC_COLORS[curOrder.wishColor].ink }}>
-                        <span className="inline-block h-2.5 w-2.5 rounded-full border border-black/20" style={{ background: INC_COLORS[curOrder.wishColor].border }} />
-                        {INC_COLORS[curOrder.wishColor].name}
-                        <span className="text-[9px] font-bold">+1袋</span>
-                      </div>
-                    </div>
-
-                    <div className="min-w-0 text-center">
-                      <div className="text-[9px] font-black text-[#7d6b58]">本单待拆盲袋</div>
-                      <motion.div
-                        key={`${s.ordersDone}-${curOrder.queue}`}
-                        initial={{ scale: bagAddedNotice ? 1.4 : 1.12 }}
-                        animate={{ scale: 1 }}
-                        transition={{ type: 'spring', stiffness: 520, damping: 20 }}
-                        className="tabular text-lg font-black leading-tight text-[#e8503a]"
-                      >
-                        {curOrder.queue}<span className="text-[10px] font-black text-[#3b2a1e]"> 袋</span>
-                      </motion.div>
-                      {bagAddedNotice ? (
-                        <div key={bagAddedNotice.id} className="text-[9px] font-black text-[#1d8a5b]">✨ {bagAddedNotice.reason} +{bagAddedNotice.count} 袋</div>
-                      ) : (
-                        <div className="text-[9px] font-bold text-[#8c7a63]">加拆额度余 {curOrder.bonusLeft}</div>
-                      )}
-                    </div>
-
-                    <div className="sticker-tag min-w-0 rounded-xl bg-[#bfead7] px-2 py-1 text-center">
-                      <div className="text-[9px] font-black text-[#1d5c43]">本单预计收入</div>
-                      <div data-order-est-income="true" className="tabular truncate text-base font-black leading-tight text-[#143f2e]">¥{fmtCN(pairTotalOnBoard)}</div>
-                      <div className="text-[9px] font-bold text-[#1d5c43]">已碰 {curOrder.pairs} 次 · 结单发</div>
-                    </div>
-                  </div>
-
-
-
-                  <div className="mt-1 flex items-center gap-1.5 overflow-hidden whitespace-nowrap border-t border-dashed border-[#d8c7ad] pt-1 text-[10px] font-bold text-[#7d6b58]">
-                    <span className="font-black text-[#5b4329]" title="火苗🔥代表顾客热乎度：等太久小费会降温，升级机器加快做单保持热乎！">⏳ 排队</span>
-                    {s.nextQueue.map((p, i) => (
-                      <span key={`${p.name}-${i}`} className="rounded-lg border border-[#d8c7ad] bg-[#faf3e6] px-2 py-0 text-[#5b4329]">
-                        {p.heat >= 0.82 ? '🔥' : p.heat >= 0.65 ? '♨️' : '❄️'}{i + 1}.{p.avatar}（{INC_SERIES_MAP[(p.seriesId || 'forest')].short}·拍1拆{[6, 8, 17, 30, 45][p.tierIdx]}）
-                      </span>
-                    ))}
-                  </div>
-                </motion.div>
-              ) : (
-                <motion.div
-                  key={`done-${s.ordersDone}`}
-                  initial={{ scale: 0.96, opacity: 0 }}
-                  animate={{ scale: 1, opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: 0.2 }}
-                  data-order-done="true"
-                  className="sticker-panel relative overflow-hidden rounded-3xl bg-[#e9f9f0] px-4 py-2.5"
-                >
-                  {summary && (
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 text-sm font-black text-[#1d5c43]">
-                          <span className="text-lg">{summary.avatar}</span>
-                          <span>「{summary.customerName}」的包裹已打包寄出！</span>
-                        </div>
-                        <div className="mt-0.5 text-[11px] font-bold text-[#2b6b4f]">
-                          底金 ¥{fmtCN(summary.baseFee)} + 提成 ¥{fmtCN(summary.pairCash)} + 高货展示奖 ¥{fmtCN(summary.showcaseBonus || 0)} + 小费杂项 ¥{fmtCN(summary.tip + summary.leftover)}（共 {summary.bags} 袋）
-                        </div>
-                        {(summary.showcaseIds || []).length > 0 && (
-                          <div className="mt-1 flex items-center gap-1">
-                            <span className="text-[10px] font-black text-[#1d5c43]">📸 本单高货发货照：</span>
-                            {summary.showcaseIds.slice(0, 6).map((id, idx) => (
-                              <span key={`${id}-${idx}`} className="flex h-7 w-7 items-center justify-center rounded-md border border-[#3b2a1e] bg-white/80">
-                                <img src={incImgUrl(id)} alt="" className="h-6 w-6 object-contain" />
-                              </span>
-                            ))}
-                            {summary.showcaseCount > 6 && <span className="text-[10px] font-black text-[#1d5c43]">+{summary.showcaseCount - 6}</span>}
-                          </div>
-                        )}
-                      </div>
-                      <div className="text-right">
-                        <div className="tabular text-2xl font-black text-[#1d5c43]">+¥{fmtCN(summary.total)}</div>
-                        {(summary.critMult || 1) > 1 && <div className="inline-block rounded bg-[#e8503a] px-1.5 text-[10px] font-black text-white">🔥 金主暴击 ×{summary.critMult}！</div>}
-                        <div className="text-[10px] font-black text-[#2b8a67]">镜头展示架已清空 · 下一位马上来</div>
-                      </div>
-                      <motion.div
-                        initial={{ scale: 2, opacity: 0, rotate: -25 }}
-                        animate={{ scale: 1, opacity: 1, rotate: -14 }}
-                        transition={{ type: 'spring', stiffness: 400, damping: 16 }}
-                        className="pointer-events-none absolute right-32 top-2 rounded-lg border-2 border-[#e8503a] px-1.5 text-xs font-black text-[#e8503a]"
-                      >
-                        已发货
-                      </motion.div>
-                    </div>
-                  )}
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
-
-          {/* 中部：直播间桌面陈设现场（盲袋堆+呼唤铃 / 编号直播垫纸 / 亚克力展示架 / 公屏弹幕） */}
-          <div className="flex min-h-0 w-full max-w-[940px] flex-1 items-center justify-center overflow-hidden">
-            <div
-              data-wood-mat="true"
-              style={{ height: 'clamp(285px, calc(100vh - 308px), 506px)' }}
-              className="wood-mat relative flex min-h-0 w-full flex-col overflow-hidden rounded-[1.8rem] p-2.5 sm:p-3"
-            >
-              {/* 三列道具陈设 */}
-              <div
-                className="grid min-h-0 flex-1 items-stretch gap-2.5"
-                style={{ gridTemplateColumns: 'clamp(78px, 8.5vw, 96px) minmax(0, 1fr) clamp(148px, 17vw, 188px)' }}
-              >
-                {/* 左列：未拆盲袋堆 + 呼唤铃 + 机器徽章 */}
-                <div className="flex min-h-0 flex-col items-center justify-center gap-2.5">
-                  {/* 盲袋堆 */}
-                  <button
-                    onClick={(e) => { if (e.detail > 0) manualSpawnOne(); }}
-                    title="点这摞盲袋也能拆袋上桌（碰对加拆后新袋会码到这摞上）"
-                    className="sticker-card relative flex w-full flex-col items-center rounded-xl bg-[#fff8ea] px-1 pb-1.5 pt-2 transition hover:-translate-y-0.5"
-                  >
-                    <span className={`sticker-tag rounded-md px-1.5 py-0 text-[10px] font-black leading-tight ${(curOrder?.queue ?? 0) > 0 ? 'bg-[#ffd84d]' : 'bg-[#efe7da]'}`}>剩 {curOrder?.queue ?? 0} 袋</span>
-                    <motion.div
-                      key={`bagstack-${(curOrder?.queue ?? 0) > 0 ? (curOrder?.queue ?? 0) >= 5 ? 'high' : 'mid' : 'empty'}`}
-                      initial={{ y: -4 }}
-                      animate={{ y: 0 }}
-                      transition={{ type: 'spring', stiffness: 500, damping: 22 }}
-                    >
-                      <svg viewBox="0 0 80 76" className="my-0.5 h-20 w-20 shrink-0 drop-shadow-sm">
-                        {(curOrder?.queue ?? 0) === 0 ? (
-                          <>
-                            <rect x="16" y="18" width="48" height="46" rx="5" fill="none" stroke="#cbb79d" strokeWidth="2" strokeDasharray="4 3" />
-                            <path d="M28 42 l24 0" stroke="#cbb79d" strokeWidth="2" strokeLinecap="round" />
-                            <text x="40" y="34" textAnchor="middle" fontSize="9" fontWeight="900" fill="#b39b7f">拆空啦</text>
-                          </>
-                        ) : (
-                          <>
-                            {(curOrder?.queue ?? 0) >= 3 && (
-                              <g transform="rotate(-8 40 40)">
-                                <rect x="14" y="18" width="52" height="52" rx="5" fill="#ece4d4" stroke="#3b2a1e" strokeWidth="2.5" />
-                                <path d="M14 18 l4 -4 l4 4 l4 -4 l4 4 l4 -4 l4 4 l4 -4 l4 4 l4 -4 l4 4 l4 -4 l4 4" fill="none" stroke="#3b2a1e" strokeWidth="2" />
-                              </g>
-                            )}
-                            {(curOrder?.queue ?? 0) >= 2 && (
-                              <g transform="rotate(6 40 42)">
-                                <rect x="14" y="16" width="52" height="52" rx="5" fill="#f6efe2" stroke="#3b2a1e" strokeWidth="2.5" />
-                                <circle cx="40" cy="42" r="11" fill="#ffd84d" opacity="0.6" />
-                              </g>
-                            )}
-                            <g transform="rotate(-3 40 40)">
-                              <rect x="14" y="14" width="52" height="52" rx="5" fill="#fffcf4" stroke="#3b2a1e" strokeWidth="2.5" />
-                              <rect x="18" y="20" width="44" height="5" rx="1" fill="#e6dccb" />
-                              <circle cx="40" cy="43" r="13" fill={curOrder ? INC_SERIES_MAP[curOrder.seriesId].accent : curSeries.accent} opacity="0.9" />
-                              <text x="40" y="47" textAnchor="middle" fontSize="13" fontWeight="900" fill="#3b2a1e">袋</text>
-                              <path d="M16 62 h48" stroke="#d8cbb8" strokeWidth="2" strokeDasharray="3 2" />
-                            </g>
-                          </>
-                        )}
-                      </svg>
-                    </motion.div>
-                    <span className="text-[9px] font-black text-[#6b5135]">{curOrder ? INC_SERIES_MAP[curOrder.seriesId].short + '盲袋' : '盲袋堆'}{(curOrder?.queue ?? 0) > 0 ? '·点拆' : '·待加拆'}</span>
-                  </button>
-
-                  {/* 呼唤铃（按铃） */}
-                  <button onClick={ringBellManual} title="拍响呼唤铃！（加拆时也会自动敲铃）" className="relative flex w-full flex-col items-center rounded-xl py-0.5 transition active:scale-95">
-                    {bellFx.showRing && (
-                      <motion.div
-                        key={`ring-${bellFx.tick}`}
-                        initial={{ scale: 0.4, opacity: 0.9 }}
-                        animate={{ scale: 1.7, opacity: 0 }}
-                        transition={{ duration: 0.55 }}
-                        className="pointer-events-none absolute inset-0 m-auto h-12 w-12 rounded-full border-4 border-[#ffd84d]"
-                      />
-                    )}
-                    <motion.div
-                      key={bellFx.tick}
-                      initial={bellFx.tick > 0 ? { scaleY: 1.2, y: -3 } : false}
-                      animate={{ scaleY: 1, y: 0 }}
-                      transition={{ type: 'spring', stiffness: 700, damping: 14 }}
-                      className="h-14 w-14"
-                    >
-                      <svg viewBox="0 0 80 64" className="h-full w-full drop-shadow-[2px_3px_0_rgba(59,42,30,0.35)]">
-                        <defs>
-                          <linearGradient id="bellMetalLive" x1="0" y1="0" x2="1" y2="1">
-                            <stop offset="0%" stopColor="#ffffff" />
-                            <stop offset="50%" stopColor="#e2e8f0" />
-                            <stop offset="100%" stopColor="#94a3b8" />
-                          </linearGradient>
-                        </defs>
-                        <ellipse cx="40" cy="54" rx="34" ry="8" fill="#334155" />
-                        <ellipse cx="40" cy="51" rx="31" ry="6.5" fill="#64748b" />
-                        <path d="M13 49 C13 23, 67 23, 67 49 Z" fill="url(#bellMetalLive)" stroke="#334155" strokeWidth="2.5" />
-                        <path d="M22 44 C23 32, 32 28, 38 29" fill="none" stroke="#ffffff" strokeWidth="4" strokeLinecap="round" opacity="0.85" />
-                        <rect x="36" y="14" width="8" height="9" rx="2" fill="#475569" />
-                        <ellipse cx="40" cy="14" rx="10" ry="5" fill="#e8503a" stroke="#3b2a1e" strokeWidth="2" />
-                      </svg>
-                    </motion.div>
-                    <span className="text-[9px] font-black text-[#6b5135]">呼唤铃（点我敲）</span>
-                  </button>
-
-                  {/* 自动机/机械手状态小徽章（点击快捷购买升级） */}
-                  <div className="flex w-full items-center justify-center gap-1">
-                    <button
-                      onClick={() => handleBuyUpgrade('auto', 1)}
-                      title={`自动拆袋机 Lv.${s.autoLv}（点击购买/升级）`}
-                      className={`sticker-tag flex items-center gap-0.5 rounded-md px-1 py-0.5 text-[9px] font-black ${s.autoLv > 0 ? 'bg-[#bfead7]' : 'bg-[#efe7da] opacity-75'}`}
-                    >
-                      🤖{s.autoLv}
-                    </button>
-                    <button
-                      onClick={() => handleBuyUpgrade('pairer', 1)}
-                      title={`配对机械手 Lv.${s.pairerLv}（点击购买/升级）`}
-                      className={`sticker-tag flex items-center gap-0.5 rounded-md px-1 py-0.5 text-[9px] font-black ${s.pairerLv > 0 ? 'bg-[#ffd84d]' : 'bg-[#efe7da] opacity-75'}`}
-                    >
-                      🦾{s.pairerLv}
-                    </button>
-                  </div>
-                </div>
-
-                {/* 中央：带胶带贴角的白色直播编号垫纸 */}
-                <div className="relative flex min-h-0 flex-col rounded-xl border-2 border-[#d8cbb8] bg-[#fffdf8] p-2 shadow-[inset_0_0_18px_rgba(180,150,100,0.12)]">
-                  {/* 四角透明胶带 */}
-                  <span className="pointer-events-none absolute -left-2 -top-1.5 h-4 w-10 -rotate-45 rounded-sm bg-[#e8d6a8]/65" />
-                  <span className="pointer-events-none absolute -right-2 -top-1.5 h-4 w-10 rotate-45 rounded-sm bg-[#e8d6a8]/65" />
-                  <span className="pointer-events-none absolute -bottom-1.5 -left-2 h-4 w-10 rotate-45 rounded-sm bg-[#e8d6a8]/65" />
-                  <span className="pointer-events-none absolute -bottom-1.5 -right-2 h-4 w-10 -rotate-45 rounded-sm bg-[#e8d6a8]/65" />
-
-                  {/* 垫纸标题 + A4 规则贴纸 */}
-                  <div className="mb-1.5 flex shrink-0 items-center justify-between gap-2 pl-1">
-                    <span className="truncate text-[10px] font-black tracking-wide text-[#7d6b58]">📋 对对碰直播垫（按顺序编号摆位）</span>
-                    <div className="shrink-0 -rotate-2 rounded border border-[#d8cbb8] bg-[#fff8ea] px-1.5 py-0.5 text-[9px] font-black leading-tight text-[#b83a2a] shadow-sm">
-                      碰1加1 · 许愿+1 · 三连+2 · 清台+3
-                    </div>
-                  </div>
-
-                  <div ref={boardMatRef} className="relative grid min-h-0 flex-1 grid-cols-4 grid-rows-3 gap-2">
+  const renderBoardGrid = () => (
+    <div ref={boardMatRef} className="relative grid min-h-0 flex-1 grid-cols-4 grid-rows-3 gap-1.5 lg:gap-2">
                     {s.board.map((b, slotIdx) => {
                       const isDraggingThis = dragVisual && dragVisual.fromSlot === slotIdx && dragVisual.fromSlot >= 0;
                       const isSelected = selectedSlot === slotIdx;
@@ -1294,6 +866,597 @@ export function App() {
                       ))}
                     </div>
                   </div>
+  );
+
+  const renderDanmakuBar = () => (
+    <div data-danmaku-bar="true" className="mt-2 flex h-[26px] shrink-0 items-center gap-2 overflow-hidden rounded-xl bg-[#3b2a1e] px-2.5 text-[#fffdf8]">
+                <span className="flex shrink-0 items-center gap-1 text-[10px] font-black text-[#ff7a6b]">
+                  <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-[#ff4d3d]" /> 公屏
+                </span>
+                <div className="flex flex-1 items-center justify-end gap-2 overflow-hidden">
+                  <AnimatePresence initial={false}>
+                    {danmaku.slice(-3).map((d) => (
+                      <motion.span
+                        key={d.id}
+                        initial={{ x: 24, opacity: 0 }}
+                        animate={{ x: 0, opacity: 1 }}
+                        exit={{ opacity: 0, scale: 0.9 }}
+                        transition={{ duration: 0.25 }}
+                        className={`shrink-0 truncate rounded-md px-1.5 py-0 text-[10px] font-bold ${d.gold ? 'bg-[#ffd84d] text-[#3b2a1e]' : 'bg-white/15 text-[#fffdf8]'}`}
+                      >
+                        {d.text}
+                      </motion.span>
+                    ))}
+                  </AnimatePresence>
+                </div>
+              </div>
+  );
+
+  const renderShowcaseButtonItem = (p: (typeof sortedShowcase)[number] | undefined, idx: number, compact: boolean) => (
+    p ? (
+      <motion.button
+        key={p.uid}
+        layout
+        initial={{ scale: 0.3, opacity: 0 }}
+        animate={{ scale: 1, opacity: 1 }}
+        onClick={() => setInspectId(p.id)}
+        title={`${p.name}（${p.rarity}）高货展示，点击看大图`}
+        className={`relative flex h-full w-full flex-col items-center justify-center overflow-hidden rounded-md border ${p.rarity === 'SE' ? 'border-[#eab308] bg-[#fef9c3]' : p.rarity === 'SP' ? 'border-[#f472b6] bg-[#fce7f3]' : p.rarity === 'SR' ? 'border-[#c084fc] bg-[#f3e8ff]' : 'border-[#e879f9] bg-[#fdf4ff]'}`}
+      >
+        <img src={incImgUrl(p.id)} alt={p.name} className={`${compact ? 'max-h-[75%]' : 'max-h-[80%]'} max-w-[88%] object-contain drop-shadow-sm`} loading="lazy" />
+        <span className={`rounded px-0.5 text-[7px] font-black leading-tight ${p.rarity === 'SE' ? 'bg-[#eab308] text-white' : p.rarity === 'SP' ? 'bg-[#ec4899] text-white' : p.rarity === 'SR' ? 'bg-[#a855f7] text-white' : 'bg-[#d946ef] text-white'}`}>
+          {p.rarity === 'M' ? '怪' : p.rarity}
+        </span>
+      </motion.button>
+    ) : (
+      <div key={`empty-${idx}`} className="flex h-full w-full items-center justify-center rounded-md bg-white/40">
+        <span className="h-1.5 w-5 rounded-[50%] bg-black/[0.06]" />
+      </div>
+    )
+  );
+
+  // 手机竖屏直播台：顶部横向亚克力展示架 -> 全宽大直播垫 -> 盲袋+按铃横条 -> 公屏弹幕
+  const mobileStageJsx = (
+    <div data-wood-mat="true" className="wood-mat relative flex w-full flex-col gap-2 rounded-[1.4rem] p-2">
+      {/* 顶部：横向镜头展示架（2 行 × 6 列，高货照样自动上架展示） */}
+      <div data-showcase-rack="true" className="rounded-xl border-2 border-[#d8cbb8] bg-[#fbf7ef] p-1.5 shadow-sm">
+        <div className="mb-1 flex items-center justify-between px-0.5 text-[10px] font-black">
+          <span className="rounded bg-[#ffd84d] px-1.5 text-[#3b2a1e]">✨ 镜头展示架</span>
+          <span className="text-[#7d6b58]">高货 {s.showcase?.length || 0} 件 · 奖 <span className="text-[#d97706]">¥{fmtCN(showcaseBonusEst)}</span></span>
+        </div>
+        <div className="grid grid-cols-6 gap-1">
+          {Array.from({ length: 12 }).map((_, i) => (
+            <div key={i} className="h-8">
+              {renderShowcaseButtonItem(sortedShowcase[i], i, true)}
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* 中部：全宽直播垫纸（大格子方便手指拖拽） */}
+      <div style={{ height: 'clamp(200px, 32dvh, 295px)' }} className="relative flex flex-col rounded-xl border-2 border-[#d8cbb8] bg-[#fffdf8] p-1.5">
+        <div className="mb-1 flex shrink-0 items-center justify-between px-0.5 text-[9px] font-black text-[#7d6b58]">
+          <span>直播垫 · 同底色碰对</span>
+          <span className="rounded bg-[#fff4cc] px-1 text-[#b83a2a]">碰1加1·许愿+1·三连+2</span>
+        </div>
+        {renderBoardGrid()}
+      </div>
+
+      {/* 底部：盲袋堆 + 呼唤铃 + 机器状态横条 */}
+      <div className="flex items-stretch gap-2">
+        <button
+          onClick={(e) => { if (e.detail > 0) manualSpawnOne(); }}
+          className="mobile-hold-btn flex flex-1 items-center justify-between rounded-xl border-2 border-[#3b2a1e] bg-[#fff8ea] px-2.5 py-1 shadow-[2px_2px_0_#3b2a1e] active:translate-y-0.5"
+        >
+          <div className="text-left">
+            <div className="text-sm font-black text-[#e8503a]">剩 {curOrder?.queue ?? 0} 袋</div>
+            <div className="text-[9px] font-bold text-[#7d6b58]">{(curOrder?.queue ?? 0) > 0 ? '点我拆袋' : '碰对加拆补货'}</div>
+          </div>
+          <svg viewBox="0 0 40 40" className="h-10 w-10 shrink-0">
+            <rect x="6" y="6" width="28" height="28" rx="4" fill="#fffcf4" stroke="#3b2a1e" strokeWidth="2" />
+            <circle cx="20" cy="21" r="8" fill={curOrder ? INC_SERIES_MAP[curOrder.seriesId].accent : curSeries.accent} />
+          </svg>
+        </button>
+
+        <button onClick={ringBellManual} className="flex w-16 flex-col items-center justify-center rounded-xl border-2 border-[#3b2a1e] bg-white/80 py-0.5 shadow-[2px_2px_0_#3b2a1e] active:scale-95">
+          <motion.div key={bellFx.tick} initial={bellFx.tick > 0 ? { scaleY: 1.2, y: -2 } : false} animate={{ scaleY: 1, y: 0 }} transition={{ type: 'spring', stiffness: 700, damping: 14 }} className="h-8 w-9">
+            <svg viewBox="0 0 80 64" className="h-full w-full">
+              <ellipse cx="40" cy="54" rx="32" ry="7" fill="#334155" />
+              <path d="M14 49 C14 24, 66 24, 66 49 Z" fill="#e2e8f0" stroke="#334155" strokeWidth="3" />
+              <ellipse cx="40" cy="14" rx="10" ry="5" fill="#e8503a" stroke="#3b2a1e" strokeWidth="2" />
+            </svg>
+          </motion.div>
+          <span className="text-[9px] font-black text-[#6b5135]">按铃</span>
+        </button>
+
+        <div className="flex w-[76px] flex-col justify-center gap-1">
+          <button onClick={() => handleBuyUpgrade('auto', 1)} className={`rounded-md border border-[#3b2a1e] px-1 py-0.5 text-center text-[10px] font-black ${s.autoLv > 0 ? 'bg-[#bfead7]' : 'bg-[#efe7da]'}`} title="自动拆袋机（点击购买/升级）">🤖 机Lv.{s.autoLv}</button>
+          <button onClick={() => handleBuyUpgrade('pairer', 1)} className={`rounded-md border border-[#3b2a1e] px-1 py-0.5 text-center text-[10px] font-black ${s.pairerLv > 0 ? 'bg-[#ffd84d]' : 'bg-[#efe7da]'}`} title="配对机械手（点击购买/升级）">🦾 手Lv.{s.pairerLv}</button>
+        </div>
+      </div>
+
+      {isDesktop && renderDanmakuBar()}
+    </div>
+  );
+
+  const bgUrl = `${import.meta.env.BASE_URL}art/misc/toy_shop_scene.webp`;
+
+  return (
+    <div className="relative min-h-dvh-safe min-h-screen overflow-x-hidden text-[#3b2a1e] lg:h-screen lg:overflow-hidden flex flex-col" style={{ backgroundImage: `linear-gradient(rgba(252,248,240,0.45), rgba(252,244,226,0.35)), url(${bgUrl})`, backgroundSize: 'cover', backgroundPosition: 'center' }}>
+      {/* 顶部奶油贴纸招牌栏 */}
+      <header className="relative z-20 flex items-center justify-between gap-2 border-b-[3px] border-[#3b2a1e] bg-[#fcf8f0] px-2.5 py-1.5 shadow-[0_4px_0_rgba(59,42,30,0.15)] lg:gap-3 lg:px-4 lg:py-2">
+        <div className="flex items-center gap-3">
+          <div className="sticker-tag hidden h-9 w-9 items-center justify-center rounded-2xl bg-[#ffd84d] text-lg sm:flex lg:h-10 lg:w-10 lg:text-xl">🧸</div>
+          <div>
+            <div className="flex items-center gap-2">
+              <h1 className="whitespace-nowrap text-[15px] font-black tracking-tight lg:text-xl">盲盒上头中</h1>
+              <span className="sticker-tag hidden rounded-md bg-[#2cb67d] px-2 py-0.5 text-[10px] font-black text-white lg:inline-block">直播对对碰 · 放置排单</span>
+            </div>
+            <div className="hidden text-[11px] font-bold text-[#7d6b58] lg:block">{s.branches > 0 ? `已开 ${s.branches} 家分店 · ` : ''}主播 Lv.{s.managerLevel} · 直播间对对碰</div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-3">
+          <div className="sticker-tag shrink-0 whitespace-nowrap rounded-xl bg-[#ffd84d] px-2.5 py-0.5 text-center lg:rounded-2xl lg:px-5 lg:py-1.5">
+            <div className="whitespace-nowrap text-[9px] font-black text-[#6b4a1b] lg:text-[10px]"><span className="lg:hidden">小金库</span><span className="hidden lg:inline">我的小金库</span></div>
+            <div className="tabular whitespace-nowrap text-lg font-black leading-tight lg:text-2xl">¥{fmtCN(displayCash)}</div>
+          </div>
+          {totalPS > 0.05 && (
+            <div className="sticker-tag hidden rounded-2xl bg-[#bfead7] px-4 py-2 text-center lg:block" title="每秒挂机进账（含展柜租金与机器接单估算）">
+              <div className="text-[10px] font-black text-[#1d5c43]">{s.autoLv > 0 ? '挂机每秒进账' : '展柜每秒收租'}</div>
+              <div className="tabular text-xl font-black">+{fmtCN(totalPS)}<span className="text-xs">/秒</span></div>
+            </div>
+          )}
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5 lg:gap-2.5">
+          {s.tutorialDone && (
+            <>
+              <button onClick={() => { setDexOpen('normal'); setSelectedSlot(null); }} className="sticker-btn flex items-center gap-1 rounded-xl px-2 py-1.5 text-xs font-black lg:px-3.5 lg:py-2">
+                <BookOpen className="h-4 w-4" /><span className="hidden lg:inline">图鉴<span className="text-[#8c7a63]">{normalDexCount + memeDexCount}/114</span></span>
+              </button>
+              <button onClick={() => setShopOpen(true)} className="sticker-btn flex items-center gap-1 rounded-xl px-2 py-1.5 text-xs font-black lg:px-3.5 lg:py-2">
+                <Store className="h-4 w-4" /><span className="hidden lg:inline">货盘<span className="text-[#8c7a63]">{s.unlocked.length}/6</span></span>
+              </button>
+              <button onClick={() => setDecorOpen(true)} className="sticker-btn hidden rounded-xl px-3 py-2 text-xs font-black lg:block">🖼 装修</button>
+            </>
+          )}
+          <button onClick={startTutorial} className="sticker-btn-cream shrink-0 rounded-xl px-2 py-1.5 text-xs font-black lg:px-2.5 lg:py-2" title="打开 / 重看新手引导">{isDesktop ? '? 引导' : '?'}</button>
+          <button onClick={() => setSettingsOpen(true)} className="sticker-btn flex h-8 w-8 items-center justify-center rounded-xl lg:h-9 lg:w-9"><Settings className="h-4 w-4" /></button>
+        </div>
+      </header>
+
+      {/* 三栏主体 */}
+      <div className="relative z-10 flex min-h-0 flex-1 flex-col gap-2.5 overflow-visible p-2 lg:flex-row lg:gap-3 lg:overflow-hidden lg:p-3">
+
+        <aside className={`sticker-panel order-2 flex w-full flex-col rounded-3xl overflow-visible lg:order-none lg:overflow-hidden lg:w-[324px] ${showLeft ? '' : 'hidden'}`}>
+          <div className="flex items-center justify-between border-b-2 border-[#3b2a1e] bg-[#fff4cc] px-3.5 py-2">
+            <h2 className="flex items-center gap-1.5 text-xs font-black"><Sparkles className="h-3.5 w-3.5 text-[#e8503a]" /> 升级工坊</h2>
+            <div className="flex items-center gap-0.5 rounded-lg border-2 border-[#3b2a1e] bg-white p-0.5">
+              {([1, 10, 'max'] as const).map((m) => (
+                <button key={String(m)} onClick={() => setBuyMode(m)} className={`rounded px-1.5 py-0.5 text-[10px] font-black transition ${buyMode === m ? 'bg-[#e8503a] text-white' : 'text-[#7d6b58]'}`}>
+                  {m === 'max' ? 'MAX' : `×${m}`}
+                </button>
+              ))}
+            </div>
+          </div>
+          {/* 紧凑主播晋升进度（不占两大块文字） */}
+          <div className="border-b-2 border-[#3b2a1e] bg-[#ffeef5] px-3 py-2">
+            <div className="flex items-center justify-between text-[11px] font-black">
+              <span>主播 Lv.{s.managerLevel} <span className="text-[#e8503a]">(全场+{Math.round((managerMult(s) - 1) * 100)}%)</span></span>
+              <span className="text-[10px] text-[#7d1d4d]">{s.managerLevel >= 15 ? '已满级' : `再买 ${managerProgressToNext(s).need - managerProgressToNext(s).cur} 级晋升`}</span>
+            </div>
+            <div className="mt-1 h-2 overflow-hidden rounded-full border border-[#3b2a1e] bg-white">
+              <div className="h-full bg-gradient-to-r from-[#e8503a] to-[#ffb703]" style={{ width: `${Math.min(100, (managerProgressToNext(s).cur / Math.max(1, managerProgressToNext(s).need)) * 100)}%` }} />
+            </div>
+          </div>
+          <div className="flex-1 space-y-2 overflow-visible p-2.5 lg:overflow-y-auto">
+            {UPGRADE_DEFS.filter((u) => isUpgradeUnlocked(s, u.key)).map((u) => {
+              const lv = levelOf(s, u.key);
+              const unlocked = isUpgradeUnlocked(s, u.key);
+              const quote = upgradeQuote(s, u.key, buyMode);
+              const maxed = Boolean(quote.maxed) || lv >= UPGRADE_MAX_LV[u.key];
+              const canBuy = unlocked && quote.count > 0 && !maxed;
+              const info = upgradeEffectInfo(s, u.key);
+              const flashThis = upFlash && upFlash.key === u.key;
+              const reqMg = UPGRADE_UNLOCK_MANAGER_LV[u.key];
+
+              if (!unlocked) {
+                return (
+                  <div key={u.key} className="rounded-2xl border-2 border-dashed border-[#9c8b78] bg-[#f1ebdf] p-2 opacity-90">
+                    <div className="flex items-center gap-2.5">
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#e5dccb] text-xl">★</div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-black text-[#6b5b4b]">{u.name}</span>
+                          <span className="rounded bg-[#e8503a] px-1.5 py-0.5 text-[9px] font-black text-white">主播 Lv.{reqMg} 解锁</span>
+                        </div>
+                        <div className="mt-0.5 text-[10px] font-bold text-[#7d6b58]">晋升主播 Lv.{reqMg} 即可解锁此系统！</div>
+                      </div>
+                    </div>
+                    <button disabled className="sticker-btn mt-1.5 w-full rounded-xl py-1 text-xs font-black">🔒 先把机器升级冲主播等级</button>
+                  </div>
+                );
+              }
+
+              return (
+                <motion.div
+                  key={u.key}
+                  animate={flashThis ? { scale: [1, 1.05, 1], rotate: [0, -1, 1, 0] } : {}}
+                  transition={{ duration: 0.35 }}
+                  className={`rounded-2xl border-2 border-[#3b2a1e] bg-[#fffdf8] p-2 shadow-[3px_3px_0_#3b2a1e] ${info.highlight ? 'bg-[#fff6da] ring-2 ring-[#ffd84d]' : ''}`}
+                >
+                  <div className="flex items-start gap-2">
+                    <div className="sticker-tag flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#fff4cc] text-xl">{u.icon}</div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-xs font-black">{u.name}</span>
+                        <span className="rounded border border-[#3b2a1e] bg-[#efe4cf] px-1.5 text-[10px] font-black">Lv.{lv}</span>
+                      </div>
+                      <div className="mt-0.5 text-[10px] font-bold leading-tight text-[#5b4329]">{info.effect}</div>
+                    </div>
+                  </div>
+                  <div className={`mt-1.5 rounded-lg border px-1.5 py-0.5 text-[10px] font-black leading-tight ${info.highlight ? 'border-[#d97706] bg-[#ffe48a] text-[#7c4a03]' : 'border-[#c8b69b] bg-[#f5efe3] text-[#6b5b4b]'}`}>
+                    {info.nextUnlockText}
+                  </div>
+                  <button
+                    disabled={!canBuy}
+                    onClick={() => handleBuyUpgrade(u.key, buyMode)}
+                    data-tut-buy-pairer={u.key === 'pairer' ? '1' : undefined}
+                    className={`mt-1.5 w-full rounded-xl py-1 text-xs font-black ${canBuy || maxed ? 'sticker-btn-mint' : 'sticker-btn'}`}
+                  >
+                    {maxed ? '✓ 已满级 MAX' : (lv === 0 && (u.key === 'pairer' || u.key === 'auto')) ? `${u.key === 'pairer' ? '购置解锁' : '购置机器'} · ¥${fmtCN(quote.cost)}` : `${quote.count > 1 ? `连升${quote.count}级` : '升级'} · ¥${fmtCN(quote.cost)}`}
+                  </button>
+                </motion.div>
+              );
+            })}
+
+
+            {(() => {
+              const lockedItems = UPGRADE_DEFS.filter((u) => !isUpgradeUnlocked(s, u.key));
+              if (lockedItems.length === 0) return null;
+              const minLv = Math.min(...lockedItems.map((u) => UPGRADE_UNLOCK_MANAGER_LV[u.key]));
+              const names = lockedItems.filter((u) => UPGRADE_UNLOCK_MANAGER_LV[u.key] === minLv).map((u) => u.name).join('、');
+              return (
+                <div className="rounded-xl border border-dashed border-[#a8957c] bg-[#f3ede2] px-2.5 py-2 text-[10px] font-bold text-[#6b5b4b]">
+                  <div className="font-black text-[#7d5a2b]">🔒 主播 Lv.{minLv} 解锁：{names}</div>
+                  <div className="mt-0.5">多买上方升级晋升主播即可自动解锁</div>
+                </div>
+              );
+            })()}
+            {nextLocked ? (
+              <div className="rounded-2xl border-2 border-[#3b2a1e] bg-[#fff4cc] p-3 shadow-[3px_3px_0_#3b2a1e]">
+                <div className="flex items-center gap-2.5">
+                  <img src={incBoxUrl(nextLocked.id)} alt="" className="h-11 w-11 object-contain drop-shadow" />
+                  <div>
+                    <div className="text-xs font-black">新货盘：{nextLocked.name}</div>
+                    <div className="text-[10px] font-bold text-[#7d6b58]">解锁后顾客会点它！袋价 ¥{fmtCN(nextLocked.packPrice)}</div>
+                  </div>
+                </div>
+                <button
+                  disabled={!canUnlockSeries(s, nextLocked.id)}
+                  onClick={() => {
+                    if (unlockSeries(sRef.current, nextLocked.id)) {
+                      liveSfx.se();
+                      showBanner(`🎉 新货盘「${nextLocked.name}」已加入顾客点单池！后续顾客会随机点到它～`, 'green');
+                      commit();
+                    }
+                  }}
+                  className={`mt-2.5 w-full rounded-xl py-2 text-xs font-black ${canUnlockSeries(s, nextLocked.id) ? 'sticker-btn-coral' : 'sticker-btn'}`}
+                >
+                  授权解锁 ¥{fmtCN(nextLocked.unlockCost)}
+                </button>
+              </div>
+            ) : (
+              <div className="rounded-2xl border-2 border-[#2cb67d] bg-[#e9f9f0] p-3 text-center text-xs font-black text-[#1d5c43]">✅ 6 盘货盘全部解锁！</div>
+            )}          </div>
+        </aside>
+
+        {/* 中栏：顾客小票 + 暖木桌面大舞台 */}
+        <main className="order-1 flex min-w-0 w-full lg:w-auto flex-1 flex-col items-center justify-between gap-2 lg:order-none lg:min-h-0 lg:overflow-hidden">
+          {/* 顶部：当前顾客订单小票 + 直播间 LIVE 角标 */}
+          <div className="w-full max-w-[860px] shrink-0">
+            <AnimatePresence mode="wait">
+              {curOrder ? (
+                <motion.div
+                  key={`order-${curOrder.customerName}-${s.ordersDone}`}
+                  initial={{ y: -12, opacity: 0 }}
+                  animate={{ y: 0, opacity: 1 }}
+                  exit={{ y: -12, opacity: 0 }}
+                  transition={{ duration: 0.22 }}
+                  data-order-ticket="true"
+                  className="sticker-panel relative rounded-3xl bg-[#fffcf6] px-4 pb-2 pt-2"
+                >
+                  {!isDesktop ? (
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border-2 border-[#3b2a1e] bg-[#ffe4ee] text-base">{curOrder.avatar}</span>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1">
+                              <span className="max-w-[68px] truncate text-xs font-black">{curOrder.customerName}</span>
+                              <span className="shrink-0 rounded border border-[#3b2a1e] px-1 text-[9px] font-black" style={{ background: INC_SERIES_MAP[curOrder.seriesId].accent }}>{INC_SERIES_MAP[curOrder.seriesId].short}</span>
+                            </div>
+                            <div className="text-[9px] font-black text-[#e8503a]">{curOrder.packLabel}<span className="ml-1 text-[#e8503a]">●LIVE</span></div>
+                          </div>
+                        </div>
+                        <div className="shrink-0 rounded-lg border-2 px-1.5 py-0.5 text-[10px] font-black" style={{ background: INC_COLORS[curOrder.wishColor].bg, color: INC_COLORS[curOrder.wishColor].ink }}>
+                          许愿{INC_COLORS[curOrder.wishColor].name}+1
+                        </div>
+                        <div className="shrink-0 text-right">
+                          <div className="tabular text-base font-black leading-tight text-[#e8503a]">{curOrder.queue}<span className="text-[10px]">袋</span></div>
+                          <div className="text-[8px] font-bold text-[#8c7a63]">待拆·余{curOrder.bonusLeft}</div>
+                        </div>
+                      </div>
+                      <div className="mt-1.5 flex items-center gap-2 border-t border-dashed border-[#d8c7ad] pt-1.5">
+                        <div className="shrink-0 rounded-md bg-[#bfead7] px-1.5 py-0.5 text-[10px] font-black text-[#143f2e]">预计 <span data-order-est-income="true" className="tabular">¥{fmtCN(pairTotalOnBoard)}</span></div>
+                        <div className="flex flex-1 items-center gap-1 overflow-x-auto whitespace-nowrap text-[9px] font-bold text-[#5b4329]" style={{ scrollbarWidth: 'none' }}>
+                          <span className="text-[#8c7a63]">排队</span>
+                          {s.nextQueue.map((p, i) => (
+                            <span key={`${p.name}-${i}`} className="shrink-0 rounded bg-[#faf3e6] px-1 py-0">
+                              {p.heat >= 0.82 ? '🔥' : p.heat >= 0.65 ? '♨️' : '❄️'}{INC_SERIES_MAP[(p.seriesId || 'forest')].short}·{[6, 8, 17, 30, 45][p.tierIdx]}袋
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                      {bagAddedNotice && (
+                        <div key={bagAddedNotice.id} className="mt-0.5 text-center text-[9px] font-black text-[#1d8a5b]">✨ {bagAddedNotice.reason} +{bagAddedNotice.count} 袋！</div>
+                      )}
+                    </div>
+                  ) : (
+                    <>
+                  <div className="grid grid-cols-2 items-center gap-x-2 gap-y-1.5 lg:grid-cols-4 lg:gap-2">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <div className="sticker-tag flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#ffe4ee] text-lg">{curOrder.avatar}</div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1">
+                          <span className="truncate text-xs font-black">{curOrder.customerName}</span>
+                          <span className="shrink-0 rounded-md border border-[#3b2a1e] px-1 text-[9px] font-black text-[#3b2a1e]" style={{ background: INC_SERIES_MAP[curOrder.seriesId].accent }} title={`客人指定要拆「${INC_SERIES_MAP[curOrder.seriesId].name}」`}>
+                            {INC_SERIES_MAP[curOrder.seriesId].short}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 flex items-center gap-1">
+                          <span className="sticker-tag rounded bg-[#ffd84d] px-1.5 py-0 text-[10px] font-black">{curOrder.packLabel}</span>
+                          <span className="shrink-0 rounded bg-[#e8503a] px-1 py-0 text-[8px] font-black text-white">●LIVE {viewersText}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="min-w-0 text-center">
+                      <div className="text-[9px] font-black text-[#7d6b58]">🎯 许愿衬卡色</div>
+                      <div className="mt-0.5 flex items-center justify-center gap-1 whitespace-nowrap rounded-lg border-2 px-1.5 py-0.5 text-[11px] font-black shadow-[2px_2px_0_#3b2a1e]" style={{ background: INC_COLORS[curOrder.wishColor].bg, color: INC_COLORS[curOrder.wishColor].ink }}>
+                        <span className="inline-block h-2.5 w-2.5 rounded-full border border-black/20" style={{ background: INC_COLORS[curOrder.wishColor].border }} />
+                        {INC_COLORS[curOrder.wishColor].name}
+                        <span className="text-[9px] font-bold">+1袋</span>
+                      </div>
+                    </div>
+
+                    <div className="min-w-0 text-center">
+                      <div className="text-[9px] font-black text-[#7d6b58]">本单待拆盲袋</div>
+                      <motion.div
+                        key={`${s.ordersDone}-${curOrder.queue}`}
+                        initial={{ scale: bagAddedNotice ? 1.4 : 1.12 }}
+                        animate={{ scale: 1 }}
+                        transition={{ type: 'spring', stiffness: 520, damping: 20 }}
+                        className="tabular text-lg font-black leading-tight text-[#e8503a]"
+                      >
+                        {curOrder.queue}<span className="text-[10px] font-black text-[#3b2a1e]"> 袋</span>
+                      </motion.div>
+                      {bagAddedNotice ? (
+                        <div key={bagAddedNotice.id} className="text-[9px] font-black text-[#1d8a5b]">✨ {bagAddedNotice.reason} +{bagAddedNotice.count} 袋</div>
+                      ) : (
+                        <div className="text-[9px] font-bold text-[#8c7a63]">加拆额度余 {curOrder.bonusLeft}</div>
+                      )}
+                    </div>
+
+                    <div className="sticker-tag min-w-0 rounded-xl bg-[#bfead7] px-2 py-1 text-center">
+                      <div className="text-[9px] font-black text-[#1d5c43]">本单预计收入</div>
+                      <div data-order-est-income="true" className="tabular truncate text-base font-black leading-tight text-[#143f2e]">¥{fmtCN(pairTotalOnBoard)}</div>
+                      <div className="text-[9px] font-bold text-[#1d5c43]">已碰 {curOrder.pairs} 次 · 结单发</div>
+                    </div>
+                  </div>
+
+
+
+                  <div className="mt-1 flex items-center gap-1.5 overflow-x-auto whitespace-nowrap border-t border-dashed border-[#d8c7ad] pt-1 text-[10px] font-bold text-[#7d6b58] lg:overflow-hidden" style={{ scrollbarWidth: 'none' }}>
+                    <span className="font-black text-[#5b4329]" title="火苗🔥代表顾客热乎度：等太久小费会降温，升级机器加快做单保持热乎！">⏳ 排队</span>
+                    {s.nextQueue.map((p, i) => (
+                      <span key={`${p.name}-${i}`} className="rounded-lg border border-[#d8c7ad] bg-[#faf3e6] px-2 py-0 text-[#5b4329]">
+                        {p.heat >= 0.82 ? '🔥' : p.heat >= 0.65 ? '♨️' : '❄️'}{i + 1}.{p.avatar}（{INC_SERIES_MAP[(p.seriesId || 'forest')].short}·拍1拆{[6, 8, 17, 30, 45][p.tierIdx]}）
+                      </span>
+                    ))}
+                  </div>
+                    </>
+                  )}
+                </motion.div>
+              ) : (
+                <motion.div
+                  key={`done-${s.ordersDone}`}
+                  initial={{ scale: 0.96, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.2 }}
+                  data-order-done="true"
+                  className="sticker-panel relative overflow-hidden rounded-3xl bg-[#e9f9f0] px-4 py-2.5"
+                >
+                  {summary && (
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 text-sm font-black text-[#1d5c43]">
+                          <span className="text-lg">{summary.avatar}</span>
+                          <span>「{summary.customerName}」的包裹已打包寄出！</span>
+                        </div>
+                        <div className="mt-0.5 text-[11px] font-bold text-[#2b6b4f]">
+                          底金 ¥{fmtCN(summary.baseFee)} + 提成 ¥{fmtCN(summary.pairCash)} + 高货展示奖 ¥{fmtCN(summary.showcaseBonus || 0)} + 小费杂项 ¥{fmtCN(summary.tip + summary.leftover)}（共 {summary.bags} 袋）
+                        </div>
+                        {(summary.showcaseIds || []).length > 0 && (
+                          <div className="mt-1 flex items-center gap-1">
+                            <span className="text-[10px] font-black text-[#1d5c43]">📸 本单高货发货照：</span>
+                            {summary.showcaseIds.slice(0, 6).map((id, idx) => (
+                              <span key={`${id}-${idx}`} className="flex h-7 w-7 items-center justify-center rounded-md border border-[#3b2a1e] bg-white/80">
+                                <img src={incImgUrl(id)} alt="" className="h-6 w-6 object-contain" />
+                              </span>
+                            ))}
+                            {summary.showcaseCount > 6 && <span className="text-[10px] font-black text-[#1d5c43]">+{summary.showcaseCount - 6}</span>}
+                          </div>
+                        )}
+                      </div>
+                      <div className="text-right">
+                        <div className="tabular text-2xl font-black text-[#1d5c43]">+¥{fmtCN(summary.total)}</div>
+                        {(summary.critMult || 1) > 1 && <div className="inline-block rounded bg-[#e8503a] px-1.5 text-[10px] font-black text-white">🔥 金主暴击 ×{summary.critMult}！</div>}
+                        <div className="text-[10px] font-black text-[#2b8a67]">镜头展示架已清空 · 下一位马上来</div>
+                      </div>
+                      <motion.div
+                        initial={{ scale: 2, opacity: 0, rotate: -25 }}
+                        animate={{ scale: 1, opacity: 1, rotate: -14 }}
+                        transition={{ type: 'spring', stiffness: 400, damping: 16 }}
+                        className="pointer-events-none absolute right-32 top-2 rounded-lg border-2 border-[#e8503a] px-1.5 text-xs font-black text-[#e8503a]"
+                      >
+                        已发货
+                      </motion.div>
+                    </div>
+                  )}
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+
+          {/* 中部：直播间桌面陈设现场（盲袋堆+呼唤铃 / 编号直播垫纸 / 亚克力展示架 / 公屏弹幕） */}
+          {isDesktop ? (
+<div className="flex min-h-0 w-full max-w-[940px] flex-1 items-center justify-center overflow-hidden">
+            <div
+              data-wood-mat="true"
+              style={{ height: 'clamp(285px, calc(100vh - 308px), 506px)' }}
+              className="wood-mat relative flex min-h-0 w-full flex-col overflow-hidden rounded-[1.8rem] p-2.5 sm:p-3"
+            >
+              {/* 三列道具陈设 */}
+              <div
+                className="grid min-h-0 flex-1 items-stretch gap-2.5"
+                style={{ gridTemplateColumns: 'clamp(78px, 8.5vw, 96px) minmax(0, 1fr) clamp(148px, 17vw, 188px)' }}
+              >
+                {/* 左列：未拆盲袋堆 + 呼唤铃 + 机器徽章 */}
+                <div className="flex min-h-0 flex-col items-center justify-center gap-2.5">
+                  {/* 盲袋堆 */}
+                  <button
+                    onClick={(e) => { if (e.detail > 0) manualSpawnOne(); }}
+                    title="点这摞盲袋也能拆袋上桌（碰对加拆后新袋会码到这摞上）"
+                    className="sticker-card relative flex w-full flex-col items-center rounded-xl bg-[#fff8ea] px-1 pb-1.5 pt-2 transition hover:-translate-y-0.5"
+                  >
+                    <span className={`sticker-tag rounded-md px-1.5 py-0 text-[10px] font-black leading-tight ${(curOrder?.queue ?? 0) > 0 ? 'bg-[#ffd84d]' : 'bg-[#efe7da]'}`}>剩 {curOrder?.queue ?? 0} 袋</span>
+                    <motion.div
+                      key={`bagstack-${(curOrder?.queue ?? 0) > 0 ? (curOrder?.queue ?? 0) >= 5 ? 'high' : 'mid' : 'empty'}`}
+                      initial={{ y: -4 }}
+                      animate={{ y: 0 }}
+                      transition={{ type: 'spring', stiffness: 500, damping: 22 }}
+                    >
+                      <svg viewBox="0 0 80 76" className="my-0.5 h-20 w-20 shrink-0 drop-shadow-sm">
+                        {(curOrder?.queue ?? 0) === 0 ? (
+                          <>
+                            <rect x="16" y="18" width="48" height="46" rx="5" fill="none" stroke="#cbb79d" strokeWidth="2" strokeDasharray="4 3" />
+                            <path d="M28 42 l24 0" stroke="#cbb79d" strokeWidth="2" strokeLinecap="round" />
+                            <text x="40" y="34" textAnchor="middle" fontSize="9" fontWeight="900" fill="#b39b7f">拆空啦</text>
+                          </>
+                        ) : (
+                          <>
+                            {(curOrder?.queue ?? 0) >= 3 && (
+                              <g transform="rotate(-8 40 40)">
+                                <rect x="14" y="18" width="52" height="52" rx="5" fill="#ece4d4" stroke="#3b2a1e" strokeWidth="2.5" />
+                                <path d="M14 18 l4 -4 l4 4 l4 -4 l4 4 l4 -4 l4 4 l4 -4 l4 4 l4 -4 l4 4 l4 -4 l4 4" fill="none" stroke="#3b2a1e" strokeWidth="2" />
+                              </g>
+                            )}
+                            {(curOrder?.queue ?? 0) >= 2 && (
+                              <g transform="rotate(6 40 42)">
+                                <rect x="14" y="16" width="52" height="52" rx="5" fill="#f6efe2" stroke="#3b2a1e" strokeWidth="2.5" />
+                                <circle cx="40" cy="42" r="11" fill="#ffd84d" opacity="0.6" />
+                              </g>
+                            )}
+                            <g transform="rotate(-3 40 40)">
+                              <rect x="14" y="14" width="52" height="52" rx="5" fill="#fffcf4" stroke="#3b2a1e" strokeWidth="2.5" />
+                              <rect x="18" y="20" width="44" height="5" rx="1" fill="#e6dccb" />
+                              <circle cx="40" cy="43" r="13" fill={curOrder ? INC_SERIES_MAP[curOrder.seriesId].accent : curSeries.accent} opacity="0.9" />
+                              <text x="40" y="47" textAnchor="middle" fontSize="13" fontWeight="900" fill="#3b2a1e">袋</text>
+                              <path d="M16 62 h48" stroke="#d8cbb8" strokeWidth="2" strokeDasharray="3 2" />
+                            </g>
+                          </>
+                        )}
+                      </svg>
+                    </motion.div>
+                    <span className="text-[9px] font-black text-[#6b5135]">{curOrder ? INC_SERIES_MAP[curOrder.seriesId].short + '盲袋' : '盲袋堆'}{(curOrder?.queue ?? 0) > 0 ? '·点拆' : '·待加拆'}</span>
+                  </button>
+
+                  {/* 呼唤铃（按铃） */}
+                  <button onClick={ringBellManual} title="拍响呼唤铃！（加拆时也会自动敲铃）" className="relative flex w-full flex-col items-center rounded-xl py-0.5 transition active:scale-95">
+                    {bellFx.showRing && (
+                      <motion.div
+                        key={`ring-${bellFx.tick}`}
+                        initial={{ scale: 0.4, opacity: 0.9 }}
+                        animate={{ scale: 1.7, opacity: 0 }}
+                        transition={{ duration: 0.55 }}
+                        className="pointer-events-none absolute inset-0 m-auto h-12 w-12 rounded-full border-4 border-[#ffd84d]"
+                      />
+                    )}
+                    <motion.div
+                      key={bellFx.tick}
+                      initial={bellFx.tick > 0 ? { scaleY: 1.2, y: -3 } : false}
+                      animate={{ scaleY: 1, y: 0 }}
+                      transition={{ type: 'spring', stiffness: 700, damping: 14 }}
+                      className="h-14 w-14"
+                    >
+                      <svg viewBox="0 0 80 64" className="h-full w-full drop-shadow-[2px_3px_0_rgba(59,42,30,0.35)]">
+                        <defs>
+                          <linearGradient id="bellMetalLive" x1="0" y1="0" x2="1" y2="1">
+                            <stop offset="0%" stopColor="#ffffff" />
+                            <stop offset="50%" stopColor="#e2e8f0" />
+                            <stop offset="100%" stopColor="#94a3b8" />
+                          </linearGradient>
+                        </defs>
+                        <ellipse cx="40" cy="54" rx="34" ry="8" fill="#334155" />
+                        <ellipse cx="40" cy="51" rx="31" ry="6.5" fill="#64748b" />
+                        <path d="M13 49 C13 23, 67 23, 67 49 Z" fill="url(#bellMetalLive)" stroke="#334155" strokeWidth="2.5" />
+                        <path d="M22 44 C23 32, 32 28, 38 29" fill="none" stroke="#ffffff" strokeWidth="4" strokeLinecap="round" opacity="0.85" />
+                        <rect x="36" y="14" width="8" height="9" rx="2" fill="#475569" />
+                        <ellipse cx="40" cy="14" rx="10" ry="5" fill="#e8503a" stroke="#3b2a1e" strokeWidth="2" />
+                      </svg>
+                    </motion.div>
+                    <span className="text-[9px] font-black text-[#6b5135]">呼唤铃（点我敲）</span>
+                  </button>
+
+                  {/* 自动机/机械手状态小徽章（点击快捷购买升级） */}
+                  <div className="flex w-full items-center justify-center gap-1">
+                    <button
+                      onClick={() => handleBuyUpgrade('auto', 1)}
+                      title={`自动拆袋机 Lv.${s.autoLv}（点击购买/升级）`}
+                      className={`sticker-tag flex items-center gap-0.5 rounded-md px-1 py-0.5 text-[9px] font-black ${s.autoLv > 0 ? 'bg-[#bfead7]' : 'bg-[#efe7da] opacity-75'}`}
+                    >
+                      🤖{s.autoLv}
+                    </button>
+                    <button
+                      onClick={() => handleBuyUpgrade('pairer', 1)}
+                      title={`配对机械手 Lv.${s.pairerLv}（点击购买/升级）`}
+                      className={`sticker-tag flex items-center gap-0.5 rounded-md px-1 py-0.5 text-[9px] font-black ${s.pairerLv > 0 ? 'bg-[#ffd84d]' : 'bg-[#efe7da] opacity-75'}`}
+                    >
+                      🦾{s.pairerLv}
+                    </button>
+                  </div>
+                </div>
+
+                {/* 中央：带胶带贴角的白色直播编号垫纸 */}
+                <div className="relative flex min-h-0 flex-col rounded-xl border-2 border-[#d8cbb8] bg-[#fffdf8] p-2 shadow-[inset_0_0_18px_rgba(180,150,100,0.12)]">
+                  {/* 四角透明胶带 */}
+                  <span className="pointer-events-none absolute -left-2 -top-1.5 h-4 w-10 -rotate-45 rounded-sm bg-[#e8d6a8]/65" />
+                  <span className="pointer-events-none absolute -right-2 -top-1.5 h-4 w-10 rotate-45 rounded-sm bg-[#e8d6a8]/65" />
+                  <span className="pointer-events-none absolute -bottom-1.5 -left-2 h-4 w-10 rotate-45 rounded-sm bg-[#e8d6a8]/65" />
+                  <span className="pointer-events-none absolute -bottom-1.5 -right-2 h-4 w-10 -rotate-45 rounded-sm bg-[#e8d6a8]/65" />
+
+                  {/* 垫纸标题 + A4 规则贴纸 */}
+                  <div className="mb-1.5 flex shrink-0 items-center justify-between gap-2 pl-1">
+                    <span className="truncate text-[10px] font-black tracking-wide text-[#7d6b58]">📋 对对碰直播垫（按顺序编号摆位）</span>
+                    <div className="shrink-0 -rotate-2 rounded border border-[#d8cbb8] bg-[#fff8ea] px-1.5 py-0.5 text-[9px] font-black leading-tight text-[#b83a2a] shadow-sm">
+                      碰1加1 · 许愿+1 · 三连+2 · 清台+3
+                    </div>
+                  </div>
+
+                  {renderBoardGrid()}
                 </div>
 
                 {/* 右列：透明亚克力三层阶梯展示架（本单高货陈列，结单发货清空） */}
@@ -1378,29 +1541,12 @@ export function App() {
               </div>
 
               {/* 木桌下沿：直播间公屏弹幕条 */}
-              <div data-danmaku-bar="true" className="mt-2 flex h-[26px] shrink-0 items-center gap-2 overflow-hidden rounded-xl bg-[#3b2a1e] px-2.5 text-[#fffdf8]">
-                <span className="flex shrink-0 items-center gap-1 text-[10px] font-black text-[#ff7a6b]">
-                  <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-[#ff4d3d]" /> 公屏
-                </span>
-                <div className="flex flex-1 items-center justify-end gap-2 overflow-hidden">
-                  <AnimatePresence initial={false}>
-                    {danmaku.slice(-3).map((d) => (
-                      <motion.span
-                        key={d.id}
-                        initial={{ x: 24, opacity: 0 }}
-                        animate={{ x: 0, opacity: 1 }}
-                        exit={{ opacity: 0, scale: 0.9 }}
-                        transition={{ duration: 0.25 }}
-                        className={`shrink-0 truncate rounded-md px-1.5 py-0 text-[10px] font-bold ${d.gold ? 'bg-[#ffd84d] text-[#3b2a1e]' : 'bg-white/15 text-[#fffdf8]'}`}
-                      >
-                        {d.text}
-                      </motion.span>
-                    ))}
-                  </AnimatePresence>
-                </div>
-              </div>
+              {renderDanmakuBar()}
             </div>
           </div>
+          ) : (
+            <div className="w-full">{mobileStageJsx}</div>
+          )}
 
           {/* 底部拆袋控制条 */}
           <div className="flex w-full max-w-[640px] shrink-0 flex-col items-center gap-1">
@@ -1418,10 +1564,10 @@ export function App() {
                 onPointerLeave={() => { holdingManualRef.current = false; }}
                 onPointerCancel={() => { holdingManualRef.current = false; }}
                 onContextMenu={(e) => e.preventDefault()}
-                className="sticker-btn-coral w-full shrink-0 rounded-2xl px-6 py-2.5 text-center"
+                className="sticker-btn-coral mobile-hold-btn w-full shrink-0 rounded-2xl px-4 py-2.5 text-center select-none touch-none lg:px-6"
               >
                 <div className="text-lg font-black tracking-wide">📦 拆盲袋上桌！（本单待拆 {curOrder.queue} 袋）</div>
-                <div className="text-[11px] font-bold text-[#ffe8df]">普通款摆上直播垫碰对加拆 · 高货直接飞上镜头展示架！</div>
+                <div className="text-[10px] font-bold text-[#ffe8df] lg:text-[11px]">普通款摆垫碰对加拆 · 高货直接飞上展示架！</div>
               </button>
             ) : curOrder ? (
               <button
@@ -1461,7 +1607,7 @@ export function App() {
         </main>
 
         {showRight && (
-        <aside className="flex w-full flex-col gap-2.5 overflow-y-auto lg:w-[284px]" style={{ scrollbarWidth: 'none' }}>
+        <aside className="order-3 flex w-full flex-col gap-2.5 lg:order-none lg:w-[284px] lg:overflow-y-auto" style={{ scrollbarWidth: 'none' }}>
           {/* 当前目标 */}
           <div className="sticker-panel rounded-3xl bg-[#fff8dc] p-3.5">
             <div className="flex items-center justify-between text-xs font-black">
@@ -1571,12 +1717,15 @@ export function App() {
                   <div className="text-xs font-black">当前接单模式：{s.preferSeriesId === 'all' ? '🎲 随机点单（已解锁系列随机挑选）' : `📌 指定只接「${INC_SERIES_MAP[s.preferSeriesId].name}」`}</div>
                   <div className="text-[11px] font-bold text-[#7d6b58]">随机点单每单像开盲盒；想攒钱更快可指定只接袋价高的系列！</div>
                 </div>
-                <button
-                  onClick={() => { sRef.current.preferSeriesId = 'all'; liveSfx.click(); commit(); }}
-                  className={`rounded-xl px-4 py-2 text-xs font-black ${s.preferSeriesId === 'all' ? 'sticker-btn-coral' : 'sticker-btn'}`}
-                >
-                  🎲 随机接已解锁系列
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    onClick={() => { sRef.current.preferSeriesId = 'all'; liveSfx.click(); commit(); }}
+                    className={`rounded-xl px-3 py-2 text-xs font-black ${s.preferSeriesId === 'all' ? 'sticker-btn-coral' : 'sticker-btn'}`}
+                  >
+                    🎲 随机接已解锁系列
+                  </button>
+                  <button onClick={() => { setShopOpen(false); setDecorOpen(true); }} className="sticker-btn rounded-xl px-3 py-2 text-xs font-black">🖼 店铺装修</button>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">

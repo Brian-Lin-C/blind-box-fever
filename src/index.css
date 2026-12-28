@@ -283,3 +283,8 @@ input, button { font-family: inherit; }
   100% { transform: translate(var(--dx), var(--dy)) scale(1.2) rotate(120deg); opacity: 0; }
 }
 .burst-star { animation: pairBurstStar 0.62s ease-out forwards; }
+
+/* 移动端触控优化：消除 300ms 点击延迟、禁止按钮文字选中与长按菜单 */
+button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+.mobile-hold-btn { touch-action: none !important; }
+.min-h-dvh-safe { min-height: 100dvh; }
