@@ -1,1411 +1,1364 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
+import { Volume2, VolumeX, Sparkles, Flame, Zap, BookOpen, Gift, Crown, HelpCircle, RotateCcw, Dices } from 'lucide-react';
+import { TOY_MAP, SERIES_MAP, formatNum } from './game/data';
+import { DECOR_MAP } from './game/decor';
 import {
-  Sparkles,
-  Volume2,
-  VolumeX,
-  RotateCcw,
-  Lock,
-  BookOpen,
-  LayoutGrid,
-  Crown,
-  Undo2,
-  Zap,
-  Gift,
-  Wrench,
-  Package,
-  CircleHelp,
-} from 'lucide-react';
+  COLORS, SERIES_META, LIVE_SERIES_MAP, QUALITY_LIVE, RARITY_INFO_LIVE, MEME_GROUP_INFO,
+  itemImageUrl, boxArtUrl, isSeriesUnlocked, autoShowcaseIds, formatGold,
+} from './live/data';
 import {
-  BALANCE,
-  CHANNEL_INFO,
-  PROMO_MAP,
-  SE_BASE_BY_ID,
-  SERIES_LIST,
-  SERIES_MAP,
-  SERIES_ORDER,
-  UPGRADES,
-  TALENT_NODES,
-  QUALITY_LIST,
-  QUALITY_INFO,
-  BOOTLEG_MAP,
-  TOY_MAP,
-  toyImgUrl,
-  boxImgUrl,
-  sceneImgUrl,
-  machineImgUrl,
-  logoUrl,
-  iconUrl,
-  bootlegImgUrl,
-  formatNum,
-  handIntervalSec,
-  autoIntervalSec,
-  seriesUnlockLv,
-  shopXpNeeded,
-  upgradeCost,
-} from './game/data';
-import {
-  loadState,
-  saveState,
-  freshNewGame,
-  createInitialState,
-  applyOffline,
-  makeOffer,
-  openManualSingle,
-  openBulk,
-  autoPullOne,
-  refundOffer,
-  refundFeePreview,
-  buyUpgrade,
-  claimSupply,
-  buySupplyPack,
-  supplyPackCost,
-  tickTimers,
-  shelfGps,
-  wallCapacity,
-  caseCapacity,
-  handInterval,
-  canChainHoldSpace,
-  currentSeRate,
-  isSeriesUnlocked,
-  boxUnitCost,
-  bulkCost,
-  qualityWeightsNow,
-  previewPrestigeStars,
-  totalAllDiscoveredCount,
-  completedSeriesCount,
-  seDiscoveredCount,
-  talentLv,
-  canBuyTalent,
-  cloneState,
-  toggleBootShowcase,
-} from './game/engine';
-import { setMuted, isMuted, sfx } from './game/sfx';
-import type { Channel, DrawResult, GameState, OfferBox, SeriesId, UpgradeId } from './game/types';
-import { ShakeBox } from './components/ShakeBox';
-import { ParticleLayer, emitFx } from './components/ParticleLayer';
-import { CeremonyModal } from './components/CeremonyModal';
-import { BinderModal } from './components/BinderModal';
-import { ShowcaseModal } from './components/ShowcaseModal';
-import { PrestigeModal } from './components/PrestigeModal';
-import { FigureShowcaseModal } from './components/FigureShowcaseModal';
-import { TableOfferCard } from './components/TableOfferCard';
-import { TableMachine } from './components/TableMachine';
-import { SpecialRevealModal, type SpecialRevealData } from './components/SpecialRevealModal';
-import { SrSparkleLayer, type SrSparkItem } from './components/SrSparkleLayer';
-import { ShowcaseFrame } from './components/ShowcaseFrame';
-import { DecorModal } from './components/DecorModal';
-import { decoArtUrl, DECOR_MAP, machineCoatingFilter } from './game/decor';
-import { OnboardIntro, OnboardQuestCard, loadOnboard, saveOnboard, currentQuest, type OnboardData, type QuestDef } from './components/Onboarding';
+  createInitialState, loadLiveState, saveLiveState, buyBags, ripOneBag, claimReliefBags,
+  currentRentAmount, placeBetPackage, getGiftMultiplier, SAVE_KEY, RENT_EVERY_PAID,
+} from './live/engine';
+import { liveSfx } from './live/sfx';
+import type { CellItem, DanmakuItem, DropItem, FloatTextItem, GiftBannerItem, LiveGameState, RipEvent } from './live/types';
+import { DexModal } from './live/components/DexModal';
+import { InspectModal } from './live/components/InspectModal';
+import { RevealOverlay, type RevealPayload } from './live/components/RevealOverlay';
+import { ShowcaseModal } from './live/components/ShowcaseModal';
+import { HiddenAura } from './components/HiddenAura';
 
-type OpenMode = 'single' | 'five' | 'case12';
+const USER_NAMES = ['拆盒小魔女', '今晚不剁手', '非洲酋长本酋', '欧皇附体喵', '暴躁老哥爱开盒', '失眠夜班人', '小饼干不吃饼', '别墅靠海哥', '鲨鱼辣椒', '一拳超人迷', '芋泥啵啵', '上头青年', '戒盲盒第0天', '财神爷独生女', '打工魂觉醒', '樱桃小完犊子'];
+const USER_COLORS = ['#fb7185', '#38bdf8', '#a78bfa', '#4ade80', '#fbbf24', '#f472b6', '#2dd4bf', '#fb923c'];
+const IDLE_LINES = ['左边第三个我赌它是绿的！', '主播今天手气行不行啊', '许愿黄色！快喊出来', '快碰快碰，要断了！', '这链子千万别断啊！', '吸一口欧气先', '弹幕护体，隐藏快来', '老板大气！继续拆', '我已经看了两小时了根本停不下来', '这盲袋是不是掺了磁铁，老碰一起', '主播按铃声音好解压', '再来一波！我没看够'];
 
-interface LootPop {
-  key: number;
-  r: DrawResult;
+let uiSeq = 1;
+
+interface PairFx {
+  id: number;
+  ghosts: { cellIndex: number; item: CellItem }[];
+  idxs: number[];
 }
 
-const SERIES_PASTEL: Record<SeriesId, string> = {
-  forest: '#e4f6ea',
-  ocean: '#e0f2fd',
-  sweet: '#fce4f1',
-  cyber: '#e0f8fd',
-  magma: '#f3e8e4',
-  astral: '#efe6fd',
-};
-
-const SLOT_CHANNELS: Channel[] = ['official', 'wholesale', 'shady'];
-
-function findSeToy(sid: SeriesId) {
-  return SERIES_MAP[sid].toys.find((t) => t.rarity === 'SE');
+interface FlyingIcon {
+  id: number;
+  icon: string;
+  left: number;
 }
 
 export function App() {
-  const bootInit = useRef<{ state: GameState; offlineSeconds: number; offlineReport: ReturnType<typeof applyOffline>['report'] } | null>(null);
-  if (!bootInit.current) {
-    const { state, report } = loadState();
-    bootInit.current = { state, offlineSeconds: report?.seconds ?? 0, offlineReport: report };
-  }
-
-  const [gameState, setGameState] = useState<GameState>(bootInit.current.state);
-  const gsRef = useRef(gameState);
-  const commitState = useCallback((next: GameState) => {
-    gsRef.current = next;
-    setGameState(next);
-  }, []);
-
-  const [activeSeries, setActiveSeries] = useState<SeriesId>(() => {
-    const s = bootInit.current!.state;
-    const u = SERIES_ORDER.filter((sid) => isSeriesUnlocked(s, sid));
-    return u[u.length - 1] ?? 'forest';
+  const [state, setState] = useState<LiveGameState>(() => {
+    const s = loadLiveState();
+    liveSfx.setMuted(!s.settings.soundOn);
+    return s;
   });
-  const [mode, setMode] = useState<OpenMode>('single');
-  const [leftTab, setLeftTab] = useState<'box' | 'upg'>('box');
-
-  // 桌面上同时摆 3 只不同来源的候选盒：官方 / 批发 / 尾货，自由挑、自由退
-  const [offers, setOffers] = useState<OfferBox[]>(() => {
-    const s = bootInit.current!.state;
-    const sid = isSeriesUnlocked(s, activeSeries) ? activeSeries : 'forest';
-    return SLOT_CHANNELS.map((ch, i) => makeOffer(s, sid, ch, i === 0 && s.freeBoxes[sid] > 0));
-  });
-  const [selectedSlot, setSelectedSlot] = useState(0); // 空格 / 底部大红按钮拆哪一格
-  const offersRef = useRef(offers);
-  offersRef.current = offers;
-  const selectedSlotRef = useRef(selectedSlot);
-  selectedSlotRef.current = selectedSlot;
-  const [slotBursts, setSlotBursts] = useState<number[]>([0, 0, 0]);
-
-  const refreshAllOffers = useCallback((gs: GameState, sid: SeriesId) => {
-    const uSid = isSeriesUnlocked(gs, sid) ? sid : 'forest';
-    const next = SLOT_CHANNELS.map((ch, i) => makeOffer(gs, uSid, ch, i === 0 && gs.freeBoxes[uSid] > 0));
-    offersRef.current = next;
-    setOffers(next);
+  const sRef = useRef(state);
+  const commit = useCallback(() => {
+    setState({ ...sRef.current, board: [...sRef.current.board] });
   }, []);
 
-  // 切换盲盒系列时整批铺新盒（只切选中格不重掷，防止无成本刷掉盗版线索）
-  useEffect(() => {
-    refreshAllOffers(gsRef.current, activeSeries);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeSeries]);
-
-  const [pops, setPops] = useState<LootPop[]>([]);
-  const popKeyRef = useRef(1);
-  const pushPops = useCallback((results: DrawResult[]) => {
-    if (!results.length) return;
-    setPops((prev) => [...results.map((r) => ({ key: popKeyRef.current++, r })).reverse(), ...prev].slice(0, 4));
-  }, []);
-
-  const [burstSignal, setBurstSignal] = useState(0);
-  const [nowTick, setNowTick] = useState(Date.now());
-  const [mutedUi, setMutedUi] = useState(isMuted());
-  const [toast, setToast] = useState<string | null>(null);
-  const [banner, setBanner] = useState<{ title: string; sub: string; color: string } | null>(null);
+  // 纯 UI 视觉状态
+  const [dexOpen, setDexOpen] = useState<'normal' | 'meme' | null>(null);
+  const [showcaseOpen, setShowcaseOpen] = useState(false);
+  const [inspectId, setInspectId] = useState<string | null>(null);
+  const [reveal, setReveal] = useState<RevealPayload | null>(null);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
-  const [offlineReport, setOfflineReport] = useState(bootInit.current.offlineReport);
+  const [guideVisible, setGuideVisible] = useState(() => sRef.current.lifetimeOpened < 60);
 
-  // 新手引导状态（独立存 localStorage，巡展重开也不会重复烦老玩家）
-  const [onboard, setOnboard] = useState<OnboardData>(() => loadOnboard());
-  const [introOpen, setIntroOpen] = useState<boolean>(() => !loadOnboard().introDone);
-  const updateOnboard = useCallback((fn: (d: OnboardData) => OnboardData) => {
-    setOnboard((prev) => {
-      const next = fn(prev);
-      saveOnboard(next);
-      return next;
+  const [pairFxList, setPairFxList] = useState<PairFx[]>([]);
+  const [floats, setFloats] = useState<FloatTextItem[]>([]);
+  const [danmaku, setDanmaku] = useState<DanmakuItem[]>(() => [
+    { id: -2, user: '系统小助手', color: '#fbbf24', text: '欢迎来到拆盒直播间！同色碰一碰就加送，开冲！', highlight: true },
+    { id: -1, user: '前排观众', color: '#38bdf8', text: '主播桌上那 10 袋是白送的吗？快拆！' },
+  ]);
+  const [giftBanners, setGiftBanners] = useState<GiftBannerItem[]>([]);
+  const [rockets, setRockets] = useState<FlyingIcon[]>([]);
+  const [bellTick, setBellTick] = useState(0);
+  const [viewers, setViewers] = useState(168);
+  const [frenzyGauge, setFrenzyGauge] = useState(0);
+  const [frenzyActive, setFrenzyActive] = useState(false);
+  const [batchSize, setBatchSize] = useState(10);
+  const [waveBanner, setWaveBanner] = useState<{ id: number; title: string; sub?: string; tone: 'epic' | 'good' | 'bad' | 'info' } | null>(null);
+  const [recentDrops, setRecentDrops] = useState<{ key: string; drop: DropItem; star: number }[]>([]);
+  const [donors, setDonors] = useState<{ name: string; val: number }[]>([
+    { name: '别墅靠海哥', val: 520 },
+    { name: '今晚不剁手', val: 230 },
+    { name: '芋泥啵啵', val: 180 },
+  ]);
+
+  // Refs 给定时器与键盘事件读最新值
+  const revealRef = useRef(reveal);
+  revealRef.current = reveal;
+  const modalBlockRef = useRef(false);
+  modalBlockRef.current = dexOpen !== null || showcaseOpen || inspectId !== null || reveal !== null || confirmReset || helpOpen;
+
+  const holdingSpaceRef = useRef(false);
+  const holdingMouseRef = useRef(false);
+  const lastRipTimeRef = useRef(0);
+  const lastManualRipRef = useRef(0);
+  const frenzyEndRef = useRef(0);
+  const frenzyGaugeRef = useRef(0);
+  const batchSizeRef = useRef(batchSize);
+  batchSizeRef.current = batchSize;
+  const danmakuListRef = useRef<HTMLDivElement | null>(null);
+
+  const pushDanmaku = useCallback((text: string, opts?: { user?: string; color?: string; highlight?: boolean }) => {
+    const id = uiSeq++;
+    const user = opts?.user ?? USER_NAMES[Math.floor(Math.random() * USER_NAMES.length)];
+    const color = opts?.color ?? USER_COLORS[Math.floor(Math.random() * USER_COLORS.length)];
+    setDanmaku((prev) => [...prev.slice(-48), { id, user, color, text, highlight: opts?.highlight }]);
+  }, []);
+
+  const pushFloat = useCallback((text: string, color: string, cellIndex?: number, scale = 1) => {
+    const id = uiSeq++;
+    let x = 50, y = 40;
+    if (typeof cellIndex === 'number' && cellIndex >= 0) {
+      x = (cellIndex % 3) * 33.333 + 16.66;
+      y = Math.floor(cellIndex / 3) * 33.333 + 16;
+    } else {
+      x = 38 + Math.random() * 24;
+      y = 20 + Math.random() * 18;
+    }
+    const item: FloatTextItem = { id, text, color, x, y, scale };
+    setFloats((prev) => [...prev.slice(-14), item]);
+    window.setTimeout(() => setFloats((prev) => prev.filter((f) => f.id !== id)), 950);
+  }, []);
+
+  const spawnRockets = useCallback((icons: string[], n = 4) => {
+    const arr: FlyingIcon[] = Array.from({ length: n }, () => ({ id: uiSeq++, icon: icons[Math.floor(Math.random() * icons.length)], left: 5 + Math.random() * 85 }));
+    setRockets((prev) => [...prev, ...arr]);
+    const ids = new Set(arr.map((a) => a.id));
+    window.setTimeout(() => setRockets((prev) => prev.filter((r) => !ids.has(r.id))), 1800);
+  }, []);
+
+  const pushGift = useCallback((sender: string, giftName: string, icon: string, amountVal = 100) => {
+    const id = uiSeq++;
+    setGiftBanners((prev) => [...prev.slice(-2), { id, sender, giftName, icon, count: 1 }]);
+    window.setTimeout(() => setGiftBanners((prev) => prev.filter((g) => g.id !== id)), 4200);
+    setDonors((prev) => {
+      const found = prev.find((d) => d.name === sender);
+      const next = found ? prev.map((d) => (d.name === sender ? { ...d, val: d.val + amountVal } : d)) : [...prev, { name: sender, val: amountVal }];
+      return next.sort((a, b) => b.val - a.val).slice(0, 3);
     });
   }, []);
-  const activeQuest = currentQuest(onboard);
-  const questActiveOn = (t: string) => !!activeQuest && activeQuest.target === t && !activeQuest.done(gameState, onboard);
 
-  const handleClaimQuest = (q: QuestDef) => {
-    const s = cloneState(gsRef.current);
-    if (q.reward.gold) s.gold += q.reward.gold;
-    if (q.reward.shards) s.shards += q.reward.shards;
-    if (q.reward.stars) s.prestige += q.reward.stars;
-    if (q.reward.free) s.freeBoxes.forest += q.reward.free;
-    commitState(s);
-    updateOnboard((d) => ({ ...d, claimed: d.claimed.includes(q.id) ? d.claimed : [...d.claimed, q.id] }));
-    sfx.upgrade();
-    emitFx({ type: 'confetti', count: 45 });
-    notify(`新手目标达成！奖励「${q.rewardLabel}」已到账`);
-  };
+  const showBanner = useCallback((title: string, tone: 'epic' | 'good' | 'bad' | 'info', sub?: string) => {
+    const id = uiSeq++;
+    setWaveBanner({ id, title, tone, sub });
+    window.setTimeout(() => {
+      setWaveBanner((cur) => (cur?.id === id ? null : cur));
+    }, tone === 'epic' ? 4200 : 2800);
+  }, []);
 
-  const [binderOpen, setBinderOpen] = useState(false);
-  const [showcaseOpen, setShowcaseOpen] = useState(false);
-  const [prestigeOpen, setPrestigeOpen] = useState(false);
-  const [decorOpen, setDecorOpen] = useState(false);
-  const [inspectToyId, setInspectToyId] = useState<string | null>(null);
-  const [ceremony, setCeremony] = useState<{
-    sid: SeriesId;
-    mode: 'five' | 'case12';
-    channel: Channel;
-    initialResults: DrawResult[];
-    initialState: GameState;
-  } | null>(null);
-  const [specialReveal, setSpecialReveal] = useState<SpecialRevealData | null>(null);
-  const specialRevealRef = useRef<SpecialRevealData | null>(null);
-  specialRevealRef.current = specialReveal;
-  const specialQueueRef = useRef<SpecialRevealData[]>([]);
-  const [machineUi, setMachineUi] = useState({ k1: 0, k2: 0, img1: '', img2: '' });
-  const [srSparks, setSrSparks] = useState<SrSparkItem[]>([]);
-  const srSparkKeyRef = useRef(1);
-  const machK1Ref = useRef(0);
-  const machK2Ref = useRef(0);
-  const machImg1Ref = useRef('');
-  const machImg2Ref = useRef('');
-  useEffect(() => {
-    if (showcaseOpen && !onboard.showcaseVisited) {
-      updateOnboard((d) => ({ ...d, showcaseVisited: true }));
+  // 核心处理单袋结果（音效 + 飘字 + 弹幕 + 特殊演出）
+  const handleRipEffects = useCallback((s: LiveGameState, ev: RipEvent, opts?: { instantAll?: boolean }) => {
+    if (!ev.ok || !ev.item) return;
+    const drop = ev.item.drop;
+    const P = LIVE_SERIES_MAP[s.seriesId].packPrice;
+    const cellIdx = ev.cellIndex ?? 4;
+
+    setRecentDrops((prev) => [{ key: `${ev.item!.uid}-${Date.now()}`, drop, star: s.toys[drop.id]?.star ?? 1 }, ...prev].slice(0, 12));
+
+    // 音效
+    if (!opts?.instantAll) {
+      liveSfx.rip(s.streak);
+      if (ev.pairGhosts.length > 0 || ev.wishHit) liveSfx.bell(s.streak, ev.pairGhosts.length > 0);
+      if (ev.evCombo) liveSfx.combo(s.streak);
+      if (ev.saleCash > 0 || ev.giftCashTotal > 0) liveSfx.coin();
     }
-  }, [showcaseOpen, onboard.showcaseVisited, updateOnboard]);
 
-
-  const notify = useCallback((msg: string) => {
-    setToast(msg);
-  }, []);
-  useEffect(() => {
-    if (!toast) return;
-    const t = window.setTimeout(() => setToast(null), 2600);
-    return () => window.clearTimeout(t);
-  }, [toast]);
-
-  const bannerTimerRef = useRef<number | null>(null);
-  const showBanner = useCallback((title: string, sub: string, color = '#ffd84d') => {
-    setBanner({ title, sub, color });
-    if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
-    bannerTimerRef.current = window.setTimeout(() => setBanner(null), 2800);
-  }, []);
-
-  // 手速冷却
-  const cooldownUntilRef = useRef(0);
-  const cooldownTotalRef = useRef(1);
-  const barFillRef = useRef<HTMLDivElement>(null);
-  const autoAcc1Ref = useRef(0);
-  const autoAcc2Ref = useRef(0);
-  const autoPopsBufferRef = useRef<DrawResult[]>([]);
-
-  const closeSpecialReveal = useCallback(() => {
-    const next = specialQueueRef.current.shift() ?? null;
-    setSpecialReveal(next);
-    specialRevealRef.current = next;
-  }, []);
-
-  const enqueueSpecials = useCallback((specials: DrawResult[], meta?: { omen?: boolean; pityBefore?: number; channelName?: string }) => {
-    if (!specials.length) return;
-    const items: SpecialRevealData[] = specials.map((r) => ({
-      result: r,
-      isOmen: !!(meta?.omen && r.toy?.rarity === 'SE'),
-      pityBefore: meta?.pityBefore ?? 0,
-      seriesChannelName: meta?.channelName,
-    }));
-    specialQueueRef.current.push(...items);
-    if (!specialRevealRef.current) {
-      const first = specialQueueRef.current.shift() ?? null;
-      specialRevealRef.current = first;
-      setSpecialReveal(first);
-    }
-  }, []);
-
-  const handleResultsSideEffects = useCallback(
-    (results: DrawResult[], meta?: { omen?: boolean; pityBefore?: number; channelName?: string }) => {
-      pushPops(results);
-      const specials = results.filter((r) => r.toy?.rarity === 'SE' || r.isFake || r.isSmallHidden);
-      if (specials.length > 0) {
-        enqueueSpecials(specials, meta);
-        return; // 最高规格出货的礼花与音效由专属弹窗播放
+    // 对碰特效（闪电连线 + 对撞爆炸残影）
+    if (ev.pairGhosts.length > 0) {
+      const pid = uiSeq++;
+      setPairFxList((prev) => [...prev.slice(-2), { id: pid, ghosts: ev.pairGhosts, idxs: ev.pairIdxs }]);
+      window.setTimeout(() => setPairFxList((prev) => prev.filter((p) => p.id !== pid)), 340);
+      setBellTick((t) => t + 1);
+      setViewers((v) => v + 3 + Math.floor(Math.random() * 12));
+      pushFloat(ev.wishHit ? '碰+许愿！+2袋' : `对碰！+${ev.bonusBags}袋`, '#fde047', cellIdx, 1.15);
+      if (Math.random() < (opts?.instantAll ? 0.04 : 0.3)) {
+        const lines = ['叮铃铃！碰上了！', '碰！继续加包！', '老板太欧了！', '又碰一对，舒服了', '加拆！加拆！'];
+        pushDanmaku(lines[Math.floor(Math.random() * lines.length)]);
       }
-      // SR 小闪时刻（非阻断轻演出，不干扰连拆）
-      const srLight = results.filter((r) => !r.isFake && r.toy?.rarity === 'SR');
-      if (srLight.length > 0) {
-        sfx.srChime();
-        const items: SrSparkItem[] = srLight.slice(0, 2).map((r) => ({ key: srSparkKeyRef.current++, r }));
-        const keys = items.map((x) => x.key);
-        setSrSparks((prev) => [...prev.filter((p) => !keys.includes(p.key)), ...items].slice(-2));
-        window.setTimeout(() => {
-          setSrSparks((prev) => prev.filter((x) => !keys.includes(x.key)));
-        }, 1650);
-        emitFx({ type: 'starBurst', color: '#e879f9', count: 26 });
+    } else if (ev.wishHit) {
+      setBellTick((t) => t + 1);
+      pushFloat('许愿中！+1袋', COLORS[ev.item.drop.color].hex, cellIdx, 1.1);
+      if (Math.random() < 0.25) pushDanmaku(`中了！许愿色就是牛！`);
+    }
+
+    // 金券等特殊加袋
+    if (ev.newBagsFromSpecial > 0) {
+      pushFloat(`金券免单！白送+${ev.newBagsFromSpecial}袋`, '#fde047', cellIdx, 1.3);
+      pushDanmaku('卧槽金券！当场加三包！', { highlight: true, color: '#fde047' });
+      pushGift('幸运锦鲤', '嘉年华', '🎡', 500);
+    }
+
+    // 连爆 Combo
+    if (ev.evCombo) {
+      pushFloat(`连爆 Combo！赏金 +¥${formatGold(ev.comboCash)}`, '#f472b6', undefined, 1.35);
+      spawnRockets(['✨', '🎉', '💥'], 5);
+      if (!opts?.instantAll) pushDanmaku('连爆了！！主播手速无敌！', { highlight: true, color: '#f472b6' });
+      setViewers((v) => v + 80 + Math.floor(Math.random() * 120));
+    }
+
+    // 高价小黄车飘字（节流）
+    if (ev.saleCash > P * 0.35 && Math.random() < 0.6) {
+      pushFloat(`+¥${formatGold(Math.round(ev.saleCash))}`, '#6ee7b7', cellIdx, 0.95);
+    }
+
+    // 升星
+    if (ev.starUps > 0) {
+      pushFloat(`⭐升星！Lv.${s.toys[drop.id]?.star ?? 1}`, '#fbbf24', cellIdx, 1.1);
+    }
+
+    // 特殊稀有度与阴间款
+    if (drop.isMeme) {
+      if (!opts?.instantAll) liveSfx.meme();
+      const mGroup = drop.memeGroup ?? 0;
+      pushFloat(mGroup === 3 ? `离谱乱入·${drop.name}` : `画风突变！${drop.name}`, '#e879f9', cellIdx, 1.2);
+      const laughs = ['？？？？？？', '哈哈哈哈哈什么鬼！', '这也能开出来？！', '画风突变了兄弟', '离谱他妈给离谱开门', '丑萌丑萌的好想要', '主播快看这个！笑死'];
+      for (let i = 0; i < 3; i++) {
+        const u = USER_NAMES[Math.floor(Math.random() * USER_NAMES.length)];
+        pushDanmaku(laughs[Math.floor(Math.random() * laughs.length)], { user: u, color: '#e879f9', highlight: i === 0 });
+      }
+      pushGift('笑不活的观众', '点赞狂潮', '👍', 66);
+      if (drop.specialNote && drop.id === 'weird_1') {
+        showBanner('💰 天呐！拆出了老板的宾利车模！', 'epic', '全弹幕都酸哭了，观众刷爆火箭庆祝！');
+      } else if (drop.specialNote) {
+        showBanner(`🎭 ${drop.specialNote}`, 'good');
+      }
+    } else if (drop.rarity === 'SR') {
+      if (!opts?.instantAll && Math.random() < 0.5) liveSfx.sr();
+      pushFloat(`SR典藏 · ${QUALITY_LIVE[drop.qIdx].label}`, '#d8b4fe', cellIdx, 1.05);
+    }
+
+    // 小隐藏 / 大隐藏：强反馈
+    if (drop.rarity === 'SE' || drop.rarity === 'SP') {
+      const isSE = drop.rarity === 'SE';
+      spawnRockets(isSE ? ['🚀', '🎇', '👑', '✨', '🎡'] : ['🚀', '💖', '✨'], isSE ? 10 : 5);
+      pushGift(isSE ? '海岛土豪哥' : '欧气小天使', isSE ? '超级火箭' : '告白气球', isSE ? '🚀' : '🎈', isSE ? 2000 : 520);
+      pushGift('别墅靠海哥', isSE ? '嘉年华' : '火箭', isSE ? '🎡' : '🚀', isSE ? 3000 : 500);
+      setViewers((v) => v + (isSE ? 3500 : 680));
+      const hypeLines = isSE
+        ? ['欧皇附体！！！！', '卧槽大隐藏！！！', '吸吸吸吸吸吸吸！', '老板今晚睡不着了', '这什么神仙运气', '火箭刷起来！庆祝！', '直播间过年了！！']
+        : ['小隐藏！好看哭了', '吸吸小隐藏欧气', '哇这只好好看', '恭喜老板！小隐藏到手', '粉光一闪就知道不简单'];
+      hypeLines.slice(0, 4).forEach((line, i) => {
+        window.setTimeout(() => pushDanmaku(line, { highlight: i < 2, color: isSE ? '#fde047' : '#f9a8d4' }), i * 90);
+      });
+
+      if (!s.settings.noInterrupt) {
+        if (opts?.instantAll) {
+          // 一键全拆时只展示最高档那只（SE 优先于 SP）
+          const curBest: RevealPayload | null = null;
+          setReveal((prev) => {
+            if (!prev) return { drop, count: 1 };
+            const rank = (d: DropItem) => (d.rarity === 'SE' ? 3 : d.rarity === 'SP' ? 2 : 1);
+            if (rank(drop) > rank(prev.drop)) return { drop, count: (prev.count ?? 1) + 1 };
+            return { ...prev, count: (prev.count ?? 1) + 1 };
+          });
+        } else if (!revealRef.current) {
+          setReveal({ drop, count: 1 });
+        } else {
+          setReveal((prev) => {
+            if (!prev) return { drop, count: 1 };
+            const rank = (d: DropItem) => (d.rarity === 'SE' ? 3 : 2);
+            if (rank(drop) > rank(prev.drop)) return { drop, count: (prev.count ?? 1) + 1 };
+            return { ...prev, count: (prev.count ?? 1) + 1 };
+          });
+        }
+      } else {
+        showBanner(isSE ? `👑 免打扰出货：大隐藏「${drop.name}」！` : `🌸 免打扰出货：小隐藏「${drop.name}」！`, isSE ? 'epic' : 'good');
+      }
+    }
+
+    // 波次结束横幅
+    if (ev.waveSummary) {
+      const ws = ev.waveSummary;
+      const mult = ws.openedBags / Math.max(1, ws.paidBags);
+      let title = `本波 ${ws.paidBags} 袋 → 一口气拆出 ${ws.openedBags} 只！`;
+      let tone: 'epic' | 'good' | 'bad' | 'info' = mult >= 2.8 ? 'epic' : mult >= 2.2 ? 'good' : 'info';
+      if (mult < 1.6) { title = `本波手气一般… ${ws.paidBags} 袋出了 ${ws.openedBags} 只`; tone = 'bad'; }
+      if (mult >= 3.5) title = `🔥 天胡大连锁！${ws.paidBags} 袋滚出 ${ws.openedBags} 只！`;
+      const subParts = [`对碰 ${ws.pairs} 次`, `单波纪录 ${s.stats.maxWaveItems} 只`];
+      if (ws.betWin) {
+        const bw = ws.betWin;
+        if (bw.win) {
+          title = `🎲 押注血赚！赢下彩金 +¥${formatGold(bw.payout)}！`;
+          tone = 'epic';
+          subParts.unshift(`豪赌命中（${bw.label}）`);
+          spawnRockets(['🎉', '💰', '👑'], 8);
+          if (!revealRef.current) liveSfx.se();
+        } else {
+          title = `🎲 押注翻车… 差一点点，本金 ¥${formatGold(bw.stake)} 没了`;
+          tone = 'bad';
+          liveSfx.rentBad();
+        }
+      }
+      showBanner(title, tone, subParts.join(' · '));
+      if (ws.openedBags >= 55) pushDanmaku(`这 10 几包能滚出 ${ws.openedBags} 只？！离谱！`, { highlight: true });
+    }
+
+    if (s.lifetimeOpened >= 60 && guideVisible) setGuideVisible(false);
+  }, [guideVisible, pushDanmaku, pushFloat, pushGift, showBanner, spawnRockets]);
+
+  const doRipOnce = useCallback((manualClick = false) => {
+    const s = sRef.current;
+    if (s.queue <= 0) {
+      if (s.settings.autoRefill && !s.activeBet) {
+        const r = buyBags(s, batchSizeRef.current);
+        if (r.ok) {
+          handleRentEvents(r.rentEvents);
+          commit();
+        } else {
+          holdingSpaceRef.current = false;
+          holdingMouseRef.current = false;
+        }
+      } else {
+        holdingSpaceRef.current = false;
+        holdingMouseRef.current = false;
+        return false;
+      }
+    }
+    if (s.queue <= 0) return false;
+    const ev = ripOneBag(s);
+    if (ev.ok) {
+      handleRipEffects(s, ev);
+      commit();
+      return true;
+    }
+    return false;
+  }, [commit, handleRipEffects]);
+
+  const handleRentEvents = useCallback((rentEvents: { rent: number; debtAdded: number }[]) => {
+    for (const re of rentEvents) {
+      if (re.debtAdded > 0) {
+        liveSfx.rentBad();
+        showBanner(`⚠️ 公会坑位费 ¥${formatGold(re.rent)}：手头紧记欠款 ¥${formatGold(re.debtAdded)}`, 'bad', '别慌！欠的钱会从小黄车回款里慢慢扣，不会删档');
+        pushDanmaku('公会来催坑位费啦哈哈哈哈', { color: '#fb7185' });
+      } else {
+        showBanner(`已交本期公会坑位费 ¥${formatGold(re.rent)}`, 'info', '越拆越上头，坑位费也会慢慢涨哦');
+      }
+    }
+  }, [pushDanmaku, showBanner]);
+
+  // 主购买按钮（点买只上袋，绝不直接开！）
+  const handleBuy = useCallback((count: number) => {
+    liveSfx.unlockAudio();
+    const s = sRef.current;
+    setBatchSize(count);
+    const r = buyBags(s, count);
+    if (r.ok) {
+      liveSfx.buy();
+      handleRentEvents(r.rentEvents);
+      pushDanmaku(`老板上了 ${r.bought} 个新袋，快拆！`);
+      commit();
+    } else {
+      // 买不起时提供救济袋
+      if (s.queue === 0) {
+        const give = claimReliefBags(s);
+        if (give > 0) {
+          showBanner(`平台扶持：送你 ${give} 个体验盲袋，回血继续！`, 'good');
+          liveSfx.buy();
+          commit();
+          return;
+        }
+      }
+      showBanner(r.msg ?? '现金不够啦', 'bad', '可以先点「一键全拆」把手上的货换成钱');
+    }
+  }, [commit, handleRentEvents, pushDanmaku, showBanner]);
+
+  // 一键全拆
+  const handleRipAll = useCallback(() => {
+    liveSfx.unlockAudio();
+    const s = sRef.current;
+    if (s.queue <= 0) {
+      const r = buyBags(s, batchSizeRef.current);
+      if (!r.ok) { showBanner('桌上没袋子啦，先买点盲袋！', 'info'); return; }
+      handleRentEvents(r.rentEvents);
+    }
+    holdingSpaceRef.current = false;
+    holdingMouseRef.current = false;
+    let guard = 0;
+    let maxSE: DropItem | null = null;
+    let seCount = 0, spCount = 0, srCount = 0;
+    let lastEv: RipEvent | null = null;
+    const s2 = sRef.current;
+    while (s2.queue > 0 && guard < 3000) {
+      guard++;
+      const ev = ripOneBag(s2);
+      if (!ev.ok) break;
+      lastEv = ev;
+      const d = ev.item?.drop;
+      if (d) {
+        if (d.rarity === 'SE') { seCount++; maxSE = d; }
+        else if (d.rarity === 'SP') { spCount++; if (!maxSE) maxSE = d; }
+        else if (d.rarity === 'SR') srCount++;
+      }
+      // 弹幕与轻量统计仍走精简版（避免一次塞几百个 float DOM）
+      if (d && (d.isMeme || d.rarity === 'SP' || d.rarity === 'SE' || d.rarity === 'SR')) {
+        setRecentDrops((prev) => [{ key: `${ev.item!.uid}-${guard}`, drop: d, star: s2.toys[d.id]?.star ?? 1 }, ...prev].slice(0, 12));
+      }
+    }
+    // 汇总特效
+    setBellTick((t) => t + 3);
+    if (seCount > 0 || spCount > 0) {
+      spawnRockets(['🚀', '🎉', '✨'], 12);
+      pushGift('一键全拆见证人', '火箭齐射', '🚀', 1800);
+      pushDanmaku(`一键全拆出了 ${seCount} 个大隐藏、${spCount} 个小隐藏？！`, { highlight: true, color: '#fde047' });
+      if (maxSE && !s2.settings.noInterrupt) {
+        setReveal({ drop: maxSE, count: seCount > 0 ? seCount : spCount });
+      }
+    } else {
+      liveSfx.upgrade();
+      pushDanmaku(`全拆完毕！一口气拆了 ${guard} 袋，痛快！`);
+    }
+    // 复用波次汇总横幅（从最后一只的 waveSummary 拿统计）
+    if (lastEv?.waveSummary) {
+      const evSummary = lastEv.waveSummary;
+      let title = `⚡ 一键全拆：本波 ${evSummary.paidBags} 袋滚出 ${evSummary.openedBags} 只！`;
+      let tone: 'epic' | 'good' | 'bad' | 'info' = evSummary.openedBags / Math.max(1, evSummary.paidBags) >= 2.5 ? 'good' : 'info';
+      if (evSummary.betWin) {
+        if (evSummary.betWin.win) { title = `🎲 押注血赚！彩金 +¥${formatGold(evSummary.betWin.payout)}！`; tone = 'epic'; }
+        else { title = `🎲 押注没中…（${evSummary.betWin.label}）`; tone = 'bad'; }
+      }
+      showBanner(title, tone, `对碰 ${evSummary.pairs} 次 · SR ${srCount} 只 · 小隐藏 ${spCount} · 大隐藏 ${seCount}`);
+    }
+    commit();
+  }, [commit, handleRentEvents, pushDanmaku, pushGift, showBanner, spawnRockets]);
+
+  // 押注按钮
+  const handleBet = useCallback((id: 'pairs' | 'hidden' | 'jackpot') => {
+    liveSfx.unlockAudio();
+    const s = sRef.current;
+    const r = placeBetPackage(s, id);
+    if (r.ok) {
+      liveSfx.buy();
+      if (r.rentEvents) handleRentEvents(r.rentEvents);
+      showBanner('🎲 豪注已下！20 袋已上桌，快拆看结果！', 'good');
+      pushDanmaku('老板下注了！全弹幕见证这波是上天台还是别墅！', { highlight: true });
+      commit();
+    } else {
+      showBanner(r.msg, 'info');
+    }
+  }, [commit, handleRentEvents, pushDanmaku, showBanner]);
+
+  // 无影手触发逻辑
+  const addFrenzyGauge = useCallback((amount: number) => {
+    if (Date.now() < frenzyEndRef.current) return;
+    frenzyGaugeRef.current = Math.min(100, frenzyGaugeRef.current + amount);
+    setFrenzyGauge(frenzyGaugeRef.current);
+    if (frenzyGaugeRef.current >= 100) {
+      frenzyGaugeRef.current = 0;
+      setFrenzyGauge(0);
+      frenzyEndRef.current = Date.now() + 5000;
+      setFrenzyActive(true);
+      liveSfx.combo(6);
+      showBanner('⚡ 手速爆表！无影手模式启动 5 秒！', 'epic', '自动超高速连撕，金光护体根本停不下来！');
+      pushDanmaku('卧槽主播单身多少年的手速？！残影了！', { highlight: true, color: '#fde047' });
+    }
+  }, [pushDanmaku, showBanner]);
+
+  // 主定时循环：控制按住空格/鼠标连拆 + 无影手自动连拆
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      const inFrenzy = now < frenzyEndRef.current;
+      if (inFrenzy !== frenzyActive) setFrenzyActive(inFrenzy);
+
+      // 手速槽自然衰减
+      if (!inFrenzy && frenzyGaugeRef.current > 0) {
+        frenzyGaugeRef.current = Math.max(0, frenzyGaugeRef.current - 1.2);
+        setFrenzyGauge(frenzyGaugeRef.current);
+      }
+
+      if (modalBlockRef.current) return; // 弹窗打开时暂停后台连拆，绝不偷跑
+
+      if (inFrenzy) {
+        if (now - lastRipTimeRef.current >= 45) {
+          lastRipTimeRef.current = now;
+          doRipOnce(false);
+        }
         return;
       }
-      sfx.rip(results[0].qualityIndex ?? 0);
-      if (results.some((r) => (r.cashDelta ?? 0) > 0)) {
-        sfx.coin();
-        const anchor = document.getElementById('coin-counter-anchor')?.getBoundingClientRect();
-        if (anchor) emitFx({ type: 'coins', x: anchor.left + anchor.width / 2, y: anchor.top, count: 8 });
+
+      if (holdingSpaceRef.current || holdingMouseRef.current) {
+        if (now - lastRipTimeRef.current >= 88) {
+          lastRipTimeRef.current = now;
+          doRipOnce(false);
+        }
       }
-    },
-    [pushPops, enqueueSpecials],
-  );
+    }, 30);
+    return () => window.clearInterval(timer);
+  }, [doRipOnce, frenzyActive]);
 
-  const selectSlot = (slotIdx: number) => {
-    if (slotIdx < 0 || slotIdx > 2) return;
-    setSelectedSlot(slotIdx);
-    commitState({ ...gsRef.current, channel: SLOT_CHANNELS[slotIdx] });
-  };
-
-  const handleRefundSlot = (slotIdx: number) => {
-    const cur = offersRef.current[slotIdx];
-    if (!cur || cur.channel === 'official') return;
-    const fee = refundFeePreview(gsRef.current, cur.cost, cur.freeUsed);
-    const afterRefund = refundOffer(gsRef.current, cur);
-    const committed = { ...afterRefund, channel: cur.channel };
-    commitState(committed);
-    const fresh = makeOffer(committed, cur.seriesId, cur.channel, false, true);
-    const nextArr = [...offersRef.current];
-    nextArr[slotIdx] = fresh;
-    offersRef.current = nextArr;
-    setOffers(nextArr);
-    notify(fee > 0 ? `退掉一只盒子换新品，仅扣手续费 ${fee} 金` : '免费盒已退回');
-  };
-
-  const openSlotByIndex = useCallback((slotIdx: number) => {
-    const nowPerf = performance.now();
-    if (nowPerf < cooldownUntilRef.current) return;
-    const s = gsRef.current;
-    const curOffer = offersRef.current[slotIdx];
-    if (!curOffer || !isSeriesUnlocked(s, curOffer.seriesId)) return;
-    const ch = curOffer.channel;
-    const pityBefore = s.sinceSe;
-
-    try {
-      const out = openManualSingle(s, curOffer);
-      const interval = handInterval(out.state);
-      cooldownUntilRef.current = nowPerf + interval * 1000;
-      cooldownTotalRef.current = interval;
-      const committed = { ...out.state, channel: ch };
-      commitState(committed);
-      const nextArr = [...offersRef.current];
-      nextArr[slotIdx] = makeOffer(committed, curOffer.seriesId, ch, slotIdx === 0 && committed.freeBoxes[curOffer.seriesId] > 0);
-      offersRef.current = nextArr;
-      setOffers(nextArr);
-      setSelectedSlot(slotIdx);
-      setSlotBursts((prev) => prev.map((v, i) => (i === slotIdx ? v + 1 : v)));
-      handleResultsSideEffects(out.results, {
-        omen: omenTalentOn && !!curOffer.preRolledSe,
-        pityBefore,
-        channelName: CHANNEL_INFO[ch].short,
-      });
-      if (out.levelsUp > 0) {
-        sfx.upgrade();
-        notify(`店长升级到 Lv.${committed.shopLevel}！`);
-      }
-    } catch (e) {
-      cooldownUntilRef.current = 0;
-      notify(e instanceof Error && e.message === '金币不足' ? '这只现金不够拆！换便宜的货源格、领补给或等挂机回金' : '暂时开不了这盒');
-    }
-  }, [commitState, handleResultsSideEffects, notify]);
-
-  const handleManualOpen = useCallback(() => {
-    const s = gsRef.current;
-    const now = performance.now();
-    const currentMode: OpenMode = modeRef.current;
-    if (currentMode !== 'single') {
-      if (now < cooldownUntilRef.current) return;
-      const cnt = currentMode === 'five' ? 5 : 12;
-      const cdSec = cnt * Math.max(0.09, handInterval(s) * 0.55);
-      cooldownUntilRef.current = now + cdSec * 1000;
-      cooldownTotalRef.current = cdSec;
-      openBulkFromUi(s, activeSeriesRef.current, currentMode, SLOT_CHANNELS[selectedSlotRef.current]);
-      return;
-    }
-    openSlotByIndex(selectedSlotRef.current);
-  }, [openSlotByIndex]);
-
-  const openBulkFromUi = (s: GameState, sid: SeriesId, m: 'five' | 'case12', ch: Channel) => {
-    if (!isSeriesUnlocked(s, sid)) return;
-    try {
-      const out = openBulk(s, sid, m, ch);
-      commitState(out.state);
-      setBurstSignal((k) => k + 1);
-      const se = out.results.find((r) => r.toy?.rarity === 'SE');
-      if (se) emitFx({ type: 'confetti', count: 120 });
-      sfx.shakeOpen();
-      setCeremony({ sid, mode: m, channel: ch, initialResults: out.results, initialState: out.state });
-    } catch (e) {
-      notify(e instanceof Error && e.message === '金币不足' ? '金币不足，无法整组开盒' : '暂时无法开盒');
-    }
-  };
-
-  // 用 ref 避免键盘/定时器闭包读到旧 state
-  const modeRef = useRef(mode);
-  modeRef.current = mode;
-  const activeSeriesRef = useRef(activeSeries);
-  activeSeriesRef.current = activeSeries;
-  const openRef = useRef(handleManualOpen);
-  openRef.current = handleManualOpen;
-  const modalOpenRef = useRef(false);
-  modalOpenRef.current = binderOpen || showcaseOpen || prestigeOpen || !!ceremony || !!inspectToyId || !!offlineReport || introOpen || !!specialReveal || decorOpen;
-
-  // 键盘：未解锁前按住空格 e.repeat 绝不连拆；解锁后按住可连拆
+  // 键盘空格支持（弹窗打开时不抢按键）
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
+    const down = (e: KeyboardEvent) => {
       if (e.code !== 'Space') return;
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (modalBlockRef.current) return;
       e.preventDefault();
-      if (modalOpenRef.current) return;
-      if (e.repeat && !canChainHoldSpace(gsRef.current)) return;
-      openRef.current();
+      liveSfx.unlockAudio();
+      holdingSpaceRef.current = true;
+      if (!e.repeat) {
+        const now = performance.now();
+        if (now - lastManualRipRef.current > 30) {
+          lastManualRipRef.current = now;
+          lastRipTimeRef.current = Date.now();
+          doRipOnce(true);
+          addFrenzyGauge(7);
+        }
+      }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+    const up = (e: KeyboardEvent) => {
+      if (e.code === 'Space') holdingSpaceRef.current = false;
+    };
+    const blur = () => { holdingSpaceRef.current = false; holdingMouseRef.current = false; };
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    window.addEventListener('blur', blur);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+      window.removeEventListener('blur', blur);
+    };
+  }, [addFrenzyGauge, doRipOnce]);
 
-  // 50ms 主循环：冷却进度条直写 DOM（不触发整树重渲染）+ 1号/2号自动开盒机
+  // 弹幕环境流与在线人数自然回落、定时存档
   useEffect(() => {
-    let last = performance.now();
-    let lastUiSync = 0;
-    const iv = window.setInterval(() => {
-      const nowPerf = performance.now();
-      const dt = Math.min(0.2, (nowPerf - last) / 1000);
-      last = nowPerf;
-
-      // 冷却进度条
-      if (barFillRef.current) {
-        const remain = Math.max(0, (cooldownUntilRef.current - nowPerf) / 1000);
-        const pct = cooldownTotalRef.current > 0 ? Math.max(0, Math.min(1, remain / cooldownTotalRef.current)) : 0;
-        barFillRef.current.style.width = `${pct * 100}%`;
+    const t1 = window.setInterval(() => {
+      if (!modalBlockRef.current) {
+        pushDanmaku(IDLE_LINES[Math.floor(Math.random() * IDLE_LINES.length)]);
       }
-
-      const s = gsRef.current;
-      // 打开任何弹窗（尤其特殊出货弹窗、五连揭晓、引导）时自动机暂停拆盒，关闭后再继续狂转
-      if (!modalOpenRef.current && s.upgrades.auto > 0 && (s.autoEnabled || (talentLv(s, 'secondMachine') > 0 && s.autoEnabled2))) {
-        const speedMult = 1 + talentLv(s, 'autoSpeed') * 0.08;
-        const intSec = autoIntervalSec(s.upgrades.auto) / speedMult;
-        let cur = s;
-        let changed = false;
-
-        if (cur.autoEnabled) {
-          autoAcc1Ref.current += dt * 1000;
-          let guard = 0;
-          while (autoAcc1Ref.current >= intSec * 1000 && guard < 6) {
-            autoAcc1Ref.current -= intSec * 1000;
-            guard++;
-            const out = autoPullOne(cur, cur.autoSeries);
-            if (!out) { autoAcc1Ref.current = 0; break; }
-            cur = out.state;
-            changed = true;
-            machK1Ref.current += 1;
-            machImg1Ref.current = out.result.toy ? toyImgUrl(out.result.toy.id) : bootlegImgUrl(out.result.bootlegId ?? 'boot_1');
-            autoPopsBufferRef.current.unshift(out.result);
-            if (out.result.toy?.rarity === 'SE') {
-              // 自动机出货不打断玩家操作：金色横幅+礼花庆祝；手动开出的隐藏/假才弹全屏页
-              showBanner(`自动机喜提大隐藏 · ${out.result.toy.name}！`, `头彩 +${formatNum(out.result.cashDelta)} 金已入账`, '#ffd84d');
-              sfx.seFanfare();
-              emitFx({ type: 'confetti', count: 70 });
-            } else {
-              sfx.machineTick();
-            }
-          }
-          if (autoAcc1Ref.current > intSec * 1000 * 2) autoAcc1Ref.current = 0;
-        }
-
-        if (!modalOpenRef.current && talentLv(cur, 'secondMachine') > 0 && cur.autoEnabled2) {
-          autoAcc2Ref.current += dt * 1000;
-          let guard = 0;
-          while (autoAcc2Ref.current >= intSec * 1000 && guard < 6) {
-            autoAcc2Ref.current -= intSec * 1000;
-            guard++;
-            const out = autoPullOne(cur, cur.autoSeries2);
-            if (!out) { autoAcc2Ref.current = 0; break; }
-            cur = out.state;
-            changed = true;
-            machK2Ref.current += 1;
-            machImg2Ref.current = out.result.toy ? toyImgUrl(out.result.toy.id) : bootlegImgUrl(out.result.bootlegId ?? 'boot_1');
-            autoPopsBufferRef.current.unshift(out.result);
-            if (out.result.toy?.rarity === 'SE') {
-              showBanner(`2号机喜提大隐藏 · ${out.result.toy.name}！`, `头彩 +${formatNum(out.result.cashDelta)} 金已入账`, '#ffd84d');
-              emitFx({ type: 'confetti', count: 70 });
-            }
-          }
-          if (autoAcc2Ref.current > intSec * 1000 * 2) autoAcc2Ref.current = 0;
-        }
-
-        if (changed) {
-          gsRef.current = cur;
-          if (nowPerf - lastUiSync > 200) {
-            lastUiSync = nowPerf;
-            setGameState(cur);
-            const batch = autoPopsBufferRef.current.slice(0, 4);
-            autoPopsBufferRef.current = [];
-            if (batch.length) pushPops(batch);
-            setMachineUi({ k1: machK1Ref.current, k2: machK2Ref.current, img1: machImg1Ref.current, img2: machImg2Ref.current });
-          }
-        }
-      }
-    }, 50);
-    return () => window.clearInterval(iv);
-  }, [pushPops, showBanner]);
-
-  // 1s 挂机产金与计时、10s 自动存档、离开页面存档
-  useEffect(() => {
-    const iv = window.setInterval(() => {
-      const next = tickTimers(gsRef.current, 1, Date.now());
-      gsRef.current = next;
-      setGameState(next);
-      setNowTick(Date.now());
+    }, 1250);
+    const t2 = window.setInterval(() => {
+      setViewers((v) => {
+        const base = 150 + Math.floor(sRef.current.lifetimeOpened * 0.9);
+        return Math.max(base, Math.round(v + (base - v) * 0.08));
+      });
     }, 1000);
-    const saveIv = window.setInterval(() => saveState(gsRef.current), 10000);
-    const onUnload = () => saveState(gsRef.current);
+    const t3 = window.setInterval(() => saveLiveState(sRef.current), 2000);
+    const onUnload = () => saveLiveState(sRef.current);
     window.addEventListener('beforeunload', onUnload);
     return () => {
-      window.clearInterval(iv);
-      window.clearInterval(saveIv);
+      window.clearInterval(t1); window.clearInterval(t2); window.clearInterval(t3);
       window.removeEventListener('beforeunload', onUnload);
-      saveState(gsRef.current);
     };
-  }, []);
+  }, [pushDanmaku]);
 
-  // 空间不足或金币不足时主按钮置灰判断
-  const s = gameState;
-  const curSid = isSeriesUnlocked(s, activeSeries) ? activeSeries : 'forest';
-  const activeCh: Channel = SLOT_CHANNELS[selectedSlot] ?? 'official';
-  const selOffer = offers[selectedSlot] ?? offers[0];
-  const unitCost = boxUnitCost(s, curSid, activeCh);
-  const bulkTotal = mode === 'single' ? unitCost : bulkCost(s, curSid, mode === 'five' ? 'five' : 'case12', activeCh);
-  const freeForCur = s.freeBoxes[curSid];
-  const isFreeSingle = mode === 'single' && !!selOffer?.freeUsed;
-  const mainDisabled =
-    mode === 'single'
-      ? isFreeSingle ? false : s.gold < unitCost
-      : s.gold < (freeForCur >= (mode === 'five' ? 5 : 12) ? 0 : bulkTotal);
-
-  const seRateNow = currentSeRate(s, curSid, activeCh);
-  const pityPct = Math.min(100, (s.sinceSe / BALANCE.seSoftStart) * 100);
-  const qWs = qualityWeightsNow(s, activeCh);
-  const qSum = qWs.reduce((a, b) => a + b, 0);
-  const gps = shelfGps(s);
-  const xpNeed = shopXpNeeded(s.shopLevel);
-  const xpPct = Math.min(100, (s.shopXp / xpNeed) * 100);
-  const previewStars = previewPrestigeStars(s).total;
-  const hotRemainSec = Math.max(0, Math.ceil((s.hotUntil - nowTick) / 1000));
-  const supplyRemainSec = Math.max(0, Math.ceil((60000 - (Date.now() - s.supplyClaimAt)) / 1000));
-  const canPrestigeNow = s.shopLevel >= BALANCE.unlockLevels.prestige;
-  const chainUnlocked = canChainHoldSpace(s);
-  const intervalSec = handInterval(s);
-  const wallIds = s.shelfIds.slice(0, wallCapacity(s));
-  const omenTalentOn = talentLv(s, 'goldOmen') > 0;
-
-  // 卡框皮肤应用到 body，保证 Portal 弹窗中的卡片也统一换框
   useEffect(() => {
-    const skin = gameState.decorEquipped?.cardSkin;
-    document.body.classList.toggle('card-skin-gold', skin === 'cs_gold');
-    document.body.classList.toggle('card-skin-neon', skin === 'cs_neon');
-    return () => { document.body.classList.remove('card-skin-gold', 'card-skin-neon'); };
-  }, [gameState.decorEquipped?.cardSkin]);
+    const el = danmakuListRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [danmaku]);
 
-  const handleSelectSeries = (sid: SeriesId) => {
-    if (!isSeriesUnlocked(s, sid)) {
-      notify(`${SERIES_MAP[sid].name} 需店长达到 Lv.${seriesUnlockLv(sid)} 解锁（当前 Lv.${s.shopLevel}）`);
-      return;
-    }
-    setActiveSeries(sid);
+  // 装修购买
+  const handleBuyDecor = useCallback((id: string) => {
+    const s = sRef.current;
+    const d = DECOR_MAP[id];
+    if (!d || s.decorOwned.includes(id) || s.cash < d.cost) return;
+    s.cash -= d.cost;
+    s.decorOwned.push(id);
+    pushDanmaku(`主播斥巨资买了「${d.name}」布置直播间！`);
+    commit();
+  }, [commit, pushDanmaku]);
+
+  const toggleSetting = (key: keyof LiveGameState['settings']) => {
+    const s = sRef.current;
+    s.settings[key] = !s.settings[key] as never;
+    if (key === 'soundOn') liveSfx.setMuted(!s.settings.soundOn);
+    liveSfx.click();
+    commit();
   };
 
-  const handleResetSave = () => {
-    if (!confirmReset) {
-      setConfirmReset(true);
-      window.setTimeout(() => setConfirmReset(false), 3500);
-      return;
-    }
-    localStorage.removeItem('blind-box-fever-save-v3');
-    localStorage.removeItem('bbf-onboard-v1');
-    setOnboard(loadOnboard());
-    setIntroOpen(true);
-    const ns = freshNewGame();
-    saveState(ns);
-    commitState(ns);
-    setActiveSeries('forest');
-    refreshAllOffers(ns, 'forest');
-    setSelectedSlot(0);
-    setPops([]);
-    setConfirmReset(false);
-    notify('已开启全新店铺（巡展天赋已重置）');
-  };
+  const currentSeries = LIVE_SERIES_MAP[state.seriesId];
+  const giftMult = getGiftMultiplier(state);
+  const showcaseTop = autoShowcaseIds(state);
+  const normalDexCount = Object.keys(state.toys).filter((id) => TOY_MAP[id] && state.toys[id].copies > 0).length;
+  const memeDexCount = Object.keys(state.toys).filter((id) => !TOY_MAP[id] && state.toys[id].copies > 0).length;
+
+  const wallPosters = state.decorOwned.map((id) => DECOR_MAP[id]).filter((d) => d && d.artKey && d.slot === 'wallArt').slice(0, 3);
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#f3e5cd] text-[#3b2a1e] lg:h-screen lg:min-h-[760px] lg:overflow-hidden select-none">
-      <ParticleLayer />
-      <SrSparkleLayer items={srSparks} />
-      <OnboardIntro
-        open={introOpen}
-        step={onboard.step}
-        onStep={(n) => updateOnboard((d) => ({ ...d, step: n }))}
-        onFinish={() => { updateOnboard((d) => ({ ...d, introDone: true, step: 3 })); setIntroOpen(false); }}
-      />
+    <div className="relative flex min-h-screen flex-col bg-[#0b0918] text-white selection:bg-pink-500/30 lg:h-screen lg:overflow-hidden">
+      {/* 全屏霓虹氛围背景 */}
+      <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_at_50%_0%,rgba(168,85,247,0.16),transparent_55%),radial-gradient(ellipse_at_10%_90%,rgba(236,72,153,0.12),transparent_50%),radial-gradient(ellipse_at_90%_80%,rgba(34,211,238,0.1),transparent_50%)]" />
 
-      {/* 顶部导航栏 */}
-      <header className="z-30 flex h-14 shrink-0 items-center justify-between border-b-2 border-[#3b2a1e] bg-[#fff7e8] px-3.5 shadow-sm">
-        <div className="flex items-center gap-2.5">
-          <img src={logoUrl()} alt="logo" className="h-10 w-10 object-contain" />
+      {/* 顶部状态栏 */}
+      <header className="relative z-30 flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-[#110d22]/90 px-4 py-2.5 backdrop-blur-xl lg:h-[64px] lg:py-0">
+        <div className="flex items-center gap-3">
+          <span className="flex items-center gap-1.5 rounded-lg bg-rose-500 px-2.5 py-1 text-xs font-black tracking-wider text-white shadow-lg shadow-rose-500/40">
+            <span className="h-2 w-2 animate-ping rounded-full bg-white" /> LIVE
+          </span>
           <div>
-            <div className="text-lg font-black leading-none tracking-tight">盲盒上头中</div>
-            <div className="mt-0.5 text-[10px] font-bold tracking-wider text-[#8c7259]">BLIND BOX FEVER · 潮玩馆模拟</div>
+            <h1 className="text-lg font-black tracking-wide text-white sm:text-xl">主播别上头！</h1>
+            <p className="hidden text-[10px] font-bold text-fuchsia-300/70 sm:block">盲盒对对碰 · 越拆越上头直播间</p>
+          </div>
+          <div className="ml-2 hidden items-center gap-1.5 rounded-xl bg-white/5 px-3 py-1.5 text-xs font-bold text-cyan-200 md:flex">
+            <span className="text-sm">👥</span>
+            <span className="tabular text-sm font-black text-white">{formatNum(viewers)}</span> 人在看
           </div>
         </div>
 
-        <div className="hidden items-center gap-2.5 md:flex">
-          <div className="flex items-center gap-2 rounded-xl border-2 border-[#3b2a1e] bg-white px-3 py-1 shadow-[2px_2px_0_#3b2a1e]">
-            <span className="rounded bg-[#e8503a] px-1.5 py-0.5 text-[10px] font-black text-white">店长 Lv.{s.shopLevel}</span>
-            <div className="w-24">
-              <div className="h-2 overflow-hidden rounded-full bg-[#efe3d0]">
-                <div className="h-full bg-[#e8503a] transition-all" style={{ width: `${xpPct}%` }} />
-              </div>
-              <div className="mt-0.5 text-[9px] font-bold text-[#8c7259]">经验 {formatNum(s.shopXp)}/{formatNum(xpNeed)}</div>
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="relative flex items-center gap-2 rounded-2xl border border-amber-400/30 bg-amber-400/10 px-4 py-1.5">
+            <span className="text-lg">🪙</span>
+            <div>
+              <div className="text-[9px] font-bold leading-none text-amber-200/70">直播小金库</div>
+              <div className="tabular text-lg font-black leading-tight text-amber-300 sm:text-xl">¥ {formatGold(state.cash)}</div>
             </div>
           </div>
-          <div className="rounded-xl border-2 border-[#3b2a1e] bg-[#fff1c2] px-3 py-1.5 text-xs font-black shadow-[2px_2px_0_#3b2a1e]">
-            图鉴 {totalAllDiscoveredCount(s)}/{SERIES_LIST.reduce((a, x) => a + x.toys.length, 0)} <span className="mx-1 text-[#b39b7d]">|</span> 大隐藏 {seDiscoveredCount(s)}/{SERIES_LIST.length}
-          </div>
-          {s.prestigeCount > 0 && (
-            <div className="rounded-xl border-2 border-[#3b2a1e] bg-[#ede0ff] px-3 py-1.5 text-xs font-black shadow-[2px_2px_0_#3b2a1e]">
-              挑战周目 {s.prestigeCount} 次
+          {state.debt > 0 && (
+            <div className="rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-1.5 text-xs font-black text-rose-200">
+              欠公会 ¥{formatGold(Math.ceil(state.debt))}
             </div>
           )}
+          <div className="hidden items-center gap-1.5 rounded-xl bg-white/5 px-3 py-2 text-xs font-bold text-pink-200 xl:flex">
+            🎁 礼物加成 <span className="font-black text-white">+{Math.round((giftMult - 1) * 100)}%</span>
+          </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <nav className="flex flex-wrap items-center gap-2.5">
           <button
-            onClick={() => { updateOnboard((d) => ({ ...d, step: 0 })); setIntroOpen(true); }}
-            className="sticker-btn flex h-9 w-9 items-center justify-center rounded-xl"
-            title="怎么看玩法？重看新手三步说明"
+            onClick={() => { liveSfx.click(); setDexOpen('normal'); }}
+            className="flex items-center gap-1.5 rounded-xl bg-white/10 px-3 py-2 text-xs font-black text-white transition hover:bg-white/20 hover:shadow-lg hover:shadow-fuchsia-500/20"
           >
-            <CircleHelp className="h-4 w-4" />
+            <BookOpen className="h-3.5 w-3.5 text-cyan-300" /> 图鉴 <span className="text-white/50">{normalDexCount}/90</span>
           </button>
           <button
-            onClick={() => { const m = !mutedUi; setMuted(m); setMutedUi(m); }}
-            className="sticker-btn flex h-9 w-9 items-center justify-center rounded-xl"
-            title={mutedUi ? '开启音效' : '静音'}
+            onClick={() => { liveSfx.click(); setDexOpen('meme'); }}
+            className="flex items-center gap-1.5 rounded-xl bg-fuchsia-500/20 px-3 py-2 text-xs font-black text-fuchsia-100 transition hover:bg-fuchsia-500/35"
           >
-            {mutedUi ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+            🎭 阴间图鉴 <span className="text-fuchsia-200/60">{memeDexCount}/24</span>
           </button>
-          <button onClick={handleResetSave} className={`sticker-btn flex items-center gap-1 rounded-xl px-2.5 py-2 text-xs font-black ${confirmReset ? '!bg-[#e8503a] !text-white' : ''}`}>
-            <RotateCcw className="h-3.5 w-3.5" /> {confirmReset ? '确认重开？' : '重开'}
+          <button
+            onClick={() => { liveSfx.click(); setShowcaseOpen(true); }}
+            className="flex items-center gap-1.5 rounded-xl bg-white/10 px-3 py-2 text-xs font-black text-white transition hover:bg-white/20"
+          >
+            <Gift className="h-3.5 w-3.5 text-amber-300" /> 装修展柜
           </button>
-        </div>
+          <button
+            onClick={() => toggleSetting('soundOn')}
+            className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/10 text-white transition hover:bg-white/20"
+            title={state.settings.soundOn ? '关闭音效' : '开启音效'}
+          >
+            {state.settings.soundOn ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4 text-white/40" />}
+          </button>
+          <button
+            onClick={() => setHelpOpen((o) => !o)}
+            className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/10 text-white transition hover:bg-white/20"
+            title="玩法说明"
+          >
+            <HelpCircle className="h-4 w-4" />
+          </button>
+          <button
+            onClick={() => setConfirmReset(true)}
+            className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/5 text-white/45 transition hover:bg-rose-500/25 hover:text-rose-200"
+            title="重开新档"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+          </button>
+        </nav>
       </header>
 
-      {/* 三栏主区域 */}
-      <main className="grid min-h-0 flex-1 grid-cols-1 gap-3 p-3 lg:grid-cols-[276px_minmax(0,1fr)_284px]">
-        {/* 左栏 */}
-        <aside className="flex min-h-0 flex-col gap-2.5 lg:overflow-hidden">
-          {/* 货币面板 */}
-          <div className="sticker-panel shrink-0 p-2.5">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <img src={iconUrl('coin')} alt="" className="h-8 w-8 object-contain" />
-                <div>
-                  <div className="text-[10px] font-bold text-[#8c7259]">店铺现金</div>
-                  <div id="coin-counter-anchor" className="text-xl font-black leading-tight tabular-nums text-[#3b2a1e]">{formatNum(s.gold)}</div>
-                </div>
+      {/* 玩法说明悬浮框 */}
+      {helpOpen && (
+        <div className="fixed right-4 top-[72px] z-50 w-80 rounded-2xl border border-white/15 bg-[#1b1533] p-4 text-xs leading-relaxed text-white/85 shadow-2xl">
+          <div className="mb-2 flex items-center justify-between">
+            <b className="text-sm text-white">三句话就会玩</b>
+            <button onClick={() => setHelpOpen(false)} className="text-white/50 hover:text-white">✕</button>
+          </div>
+          <p>1️⃣ 先在货盘里买盲袋（点买袋只是放到桌上，不会自动拆！），选一个<strong className="text-amber-300">许愿色</strong>。</p>
+          <p className="mt-1.5">2️⃣ 狂点或<strong className="text-pink-300">按住空格</strong>撕袋：<b>同色 2 只碰掉</b>送 1 袋、<b>拆中许愿色</b>也送 1 袋、<b>连续中 3 次</b>爆礼物奖金！一直滚到拆完为止，公仔全归你！</p>
+          <p className="mt-1.5">3️⃣ 第 1 只自动进图鉴收藏，重复公仔自动挂<strong className="text-emerald-300">小黄车卖钱</strong>并给专属碎片升星。每个系列满 40 个付费袋交一次小额公会坑位费（看展柜不扣钱）。</p>
+        </div>
+      )}
+
+      {/* 主体三栏 */}
+      <div className="relative z-10 flex flex-1 flex-col gap-3 overflow-hidden p-3 lg:flex-row">
+        {/* 左栏：弹幕与礼物榜 */}
+        <aside className="order-2 flex h-64 flex-col overflow-hidden rounded-3xl border border-white/10 bg-white/[0.03] lg:order-1 lg:h-full lg:w-[248px] xl:w-[268px]">
+          <div className="flex items-center justify-between border-b border-white/10 px-3.5 py-2.5 text-xs font-black text-white/85">
+            <span className="flex items-center gap-1.5">💬 实时弹幕</span>
+            <span className="flex items-center gap-1 text-[10px] font-bold text-emerald-400"><span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> 热聊中</span>
+          </div>
+          <div ref={danmakuListRef} className="flex-1 space-y-1.5 overflow-y-auto px-2.5 py-2" style={{ scrollbarWidth: 'none' }}>
+            {danmaku.map((d) => (
+              <div key={d.id} className={`rounded-xl px-2.5 py-1.5 text-xs leading-snug ${d.highlight ? 'border border-amber-300/35 bg-amber-400/10' : 'bg-white/[0.04]'}`}>
+                <span className="mr-1.5 font-black" style={{ color: d.color }}>{d.user}：</span>
+                <span className={d.highlight ? 'font-bold text-amber-100' : 'text-white/85'}>{d.text}</span>
               </div>
-              <div className="text-right text-[11px] font-black">
-                <div className="flex items-center justify-end gap-1 text-[#7c3aed]">
-                  <img src={iconUrl('shard')} alt="" className="h-4 w-4 object-contain" /> {formatNum(s.shards)} 碎片
+            ))}
+          </div>
+          <div className="border-t border-white/10 bg-black/20 px-3 py-2.5">
+            <div className="mb-1.5 text-[10px] font-black uppercase tracking-wider text-amber-200/80">🏆 本场土豪礼物榜</div>
+            {donors.map((d, i) => (
+              <div key={d.name} className="flex items-center justify-between py-0.5 text-xs">
+                <span className="flex items-center gap-1.5 font-bold text-white/85">
+                  <span className={`w-4 text-center font-black ${i === 0 ? 'text-amber-300' : i === 1 ? 'text-slate-300' : 'text-orange-300'}`}>{i + 1}</span>
+                  {d.name}
+                </span>
+                <span className="tabular font-black text-pink-300">{formatNum(d.val)}</span>
+              </div>
+            ))}
+          </div>
+        </aside>
+
+        {/* 中栏：直播主舞台 */}
+        <main className="relative order-1 flex min-w-0 flex-1 flex-col items-center overflow-hidden rounded-3xl border border-white/10 bg-gradient-to-b from-[#1a1433]/90 via-[#120e24] to-[#0e0b1d] px-3 py-3 lg:order-2 lg:px-5">
+          {/* 背景墙：私藏宝贝展示架 + 装饰海报 */}
+          <div className="relative w-full max-w-[660px]">
+            <div className="relative flex items-end justify-between gap-2 rounded-2xl border border-white/10 bg-gradient-to-b from-white/[0.05] to-white/[0.02] px-3 pb-2 pt-1.5">
+              {/* 左墙海报（买了装修才显示） */}
+              {wallPosters.length > 0 && (
+                <div className="hidden shrink-0 gap-1.5 self-center sm:flex">
+                  {wallPosters.slice(0, 2).map((p, i) => (
+                    <img key={i} src={`${import.meta.env.BASE_URL}art/deco/${p!.artKey}.webp`} alt="poster" className="h-14 w-11 rounded-md border border-white/20 object-cover shadow-md" />
+                  ))}
                 </div>
-                <div className="mt-1 flex items-center justify-end gap-1 text-[#b45309]">
-                  <Crown className="h-3.5 w-3.5" /> {formatNum(s.prestige)} 星章
-                </div>
+              )}
+              <div className="flex flex-1 items-end justify-around gap-1">
+                {Array.from({ length: 8 }).map((_, i) => {
+                  const item = showcaseTop[i];
+                  return (
+                    <button
+                      key={i}
+                      onClick={() => item && setInspectId(item.id)}
+                      className={`group relative flex h-16 w-12 flex-col items-center justify-end rounded-lg transition sm:w-14 ${item ? 'cursor-pointer hover:-translate-y-1' : ''}`}
+                      title={item ? `${TOY_MAP[item.id]?.name || '宝贝'}（点击查看大图）` : '空展位：拆出好宝贝自动摆上'}
+                    >
+                      {item ? (
+                        <>
+                          {(TOY_MAP[item.id]?.rarity === 'SE' || TOY_MAP[item.id]?.rarity === 'SP') && (
+                            <div className="pointer-events-none absolute inset-0 opacity-90"><HiddenAura variant={TOY_MAP[item.id]?.rarity === 'SE' ? 'se' : 'sp'} /></div>
+                          )}
+                          <img
+                            src={itemImageUrl(item.id)}
+                            alt=""
+                            className="relative z-10 h-12 w-12 object-contain drop-shadow-[0_6px_8px_rgba(0,0,0,0.5)] sm:h-13 sm:w-13"
+                            style={item.star >= 5 ? { filter: 'drop-shadow(0 0 8px rgba(251,191,36,0.7))' } : undefined}
+                          />
+                          <span className="relative z-10 -mt-0.5 text-[8px] leading-none tracking-tighter text-amber-300">{'★'.repeat(item.star)}</span>
+                        </>
+                      ) : (
+                        <div className="mb-1 h-11 w-11 rounded-full border border-dashed border-white/15 bg-white/[0.03]" />
+                      )}
+                    </button>
+                  );
+                })}
               </div>
             </div>
+            <div className="pointer-events-none absolute -top-1 left-3 -translate-y-1/2 rounded-full bg-[#17122d] px-2 py-0.5 text-[9px] font-black tracking-wider text-amber-200/80 ring-1 ring-white/10">✨ 私藏展示墙 · 自动摆最好的 8 只</div>
+            {/* 展示架木板光 */}
+            <div className="mx-auto h-1.5 w-[96%] rounded-b-lg bg-gradient-to-r from-fuchsia-500/30 via-amber-300/40 to-cyan-400/30 shadow-[0_4px_16px_rgba(236,72,153,0.2)]" />
           </div>
 
-          {/* Tab 切换 */}
-          <div className="grid shrink-0 grid-cols-3 gap-2 px-0.5">
-            <button onClick={() => setLeftTab('box')} className={`rounded-xl py-2 text-xs font-black transition ${leftTab === 'box' ? 'sticker-btn-coral' : 'sticker-btn'}`}>
-              选盲盒
-            </button>
-            <button onClick={() => setLeftTab('upg')} className={`rounded-xl py-2 text-xs font-black transition ${leftTab === 'upg' ? 'sticker-btn-coral' : 'sticker-btn'} ${questActiveOn('upgTab') && leftTab !== 'upg' ? 'ring-4 ring-[#ffd84d] animate-pulse' : ''}`}>
-              强化
-            </button>
-            <button onClick={() => { setDecorOpen(true); sfx.click(); }} title="装修工坊：橱窗/底座/海报/摆件/涂装/卡框" className={`rounded-xl py-2 text-xs font-black transition ${decorOpen ? 'sticker-btn-coral' : 'sticker-btn'}`}>
-              装修
-            </button>
+          {/* 新手三步引导（非阻断，看懂就关） */}
+          {guideVisible && (
+            <div className="mt-2 flex w-full max-w-[660px] items-center justify-between gap-3 rounded-2xl border border-fuchsia-400/35 bg-fuchsia-500/12 px-3.5 py-2 text-xs text-fuchsia-50">
+              <div className="leading-relaxed">
+                <b className="text-amber-300">新手三步上手：</b>① 选个许愿色（下面彩色球） ② 撕桌上的 <b>10 个免费袋</b>（按住空格最爽！） ③ 同色碰掉白送新袋，重复公仔自动卖钱+给碎片升星！
+              </div>
+              <button onClick={() => setGuideVisible(false)} className="shrink-0 rounded-lg bg-white/15 px-2 py-1 text-[11px] font-bold hover:bg-white/25">知道啦</button>
+            </div>
+          )}
+
+          {/* 许愿色选择器 */}
+          <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2">
+            <span className="mr-1 text-xs font-black text-amber-200/90">🎯 许愿色</span>
+            {COLORS.map((c) => {
+              const active = state.wishColor === c.id;
+              return (
+                <button
+                  key={c.id}
+                  onClick={() => { liveSfx.click(); sRef.current.wishColor = c.id; pushFloat(`许愿「${c.name}」`, c.hex, undefined, 1.1); commit(); }}
+                  className={`group relative flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-black transition ${active ? 'scale-110 bg-white/20 text-white ring-2 ring-amber-300' : 'bg-white/5 text-white/65 hover:bg-white/15 hover:text-white'}`}
+                  title={`许愿「${c.name}」：拆出${c.name}立即多送 1 袋！`}
+                >
+                  <span className="h-3.5 w-3.5 rounded-full shadow-sm" style={{ background: c.hex, boxShadow: active ? `0 0 10px ${c.glow}` : undefined }} />
+                  <span>{c.short}</span>
+                  {active && <span className="text-[10px] text-amber-300">许愿中</span>}
+                </button>
+              );
+            })}
           </div>
 
-          {leftTab === 'box' ? (
-            <>
-              {/* 台面三货源对照（点击切换空格/主按钮拆哪一格） */}
-              <div className="sticker-panel shrink-0 p-2.5">
-                <div className="mb-1.5 flex items-center justify-between text-[11px] font-black">
-                  <span>🎲 桌面三货源同摆</span>
-                  <span className="text-[10px] font-bold text-[#8c7259]">点盒选中·点拆才开</span>
+          {/* 中央对碰战区：盲袋堆 + 九宫格 + 按铃 */}
+          <div className="relative mt-2 flex w-full flex-1 items-center justify-center gap-3 sm:gap-5">
+            {/* 左：待拆袋堆 */}
+            <div className="flex w-[92px] flex-col items-center gap-2 sm:w-[112px]">
+              <div className="relative flex h-24 w-20 items-center justify-center sm:h-28 sm:w-24">
+                {[0, 1, 2].map((i) => (
+                  <motion.div
+                    key={`${state.seriesId}-${i}`}
+                    animate={{ rotate: (i - 1) * 9, y: -i * 5 }}
+                    className="absolute flex h-24 w-16 items-center justify-center rounded-xl border border-white/30 shadow-xl sm:h-28 sm:w-20"
+                    style={{ background: currentSeries.bagStyle }}
+                  >
+                    <img src={boxArtUrl(state.seriesId)} alt="" className="h-20 w-16 object-contain drop-shadow sm:h-24 sm:w-20" />
+                  </motion.div>
+                ))}
+                {state.queue === 0 && (
+                  <div className="absolute inset-0 flex items-center justify-center rounded-xl border border-dashed border-white/20 bg-black/40 text-center text-[11px] font-bold text-white/50">袋堆空了</div>
+                )}
+              </div>
+              <div className="rounded-2xl border border-white/15 bg-black/35 px-3 py-1.5 text-center">
+                <div className="text-[10px] font-bold text-white/55">桌上待拆</div>
+                <div className={`tabular text-2xl font-black ${state.queue > 0 ? 'text-amber-300' : 'text-white/40'}`}>{state.queue}<span className="text-xs font-bold text-white/60"> 袋</span></div>
+              </div>
+              {state.wavePaid > 0 && (
+                <div className="text-center text-[10px] font-bold text-white/45">本波 {state.wavePaid} 袋已出 {state.waveOpened} 只</div>
+              )}
+            </div>
+
+            {/* 中：九宫格亚克力盘 */}
+            <div className="relative">
+              {/* 舞台底部霓虹光晕 */}
+              <div className={`pointer-events-none absolute -inset-8 rounded-[50%] blur-3xl transition-opacity duration-300 ${frenzyActive ? 'bg-amber-400/25 opacity-100' : evComboGlow(state.streak) ? 'bg-fuchsia-500/20 opacity-100' : 'bg-fuchsia-600/10 opacity-70'}`} />
+
+              <div
+                className={`relative aspect-square w-[min(48vh,410px)] rounded-3xl border-2 p-2.5 shadow-[0_20px_60px_rgba(0,0,0,0.6)] backdrop-blur-md sm:p-3 ${
+                  frenzyActive ? 'border-amber-300/80 bg-gradient-to-br from-amber-400/15 via-white/10 to-pink-400/15' : 'border-white/20 bg-gradient-to-br from-white/[0.13] to-white/[0.04]'
+                }`}
+              >
+                {/* 玻璃高光斜纹 */}
+                <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-3xl">
+                  <div className="absolute -left-1/3 -top-1/3 h-[180%] w-[40%] rotate-45 bg-gradient-to-b from-white/[0.08] to-transparent" />
                 </div>
-                <div className="flex flex-col gap-1">
-                  {SLOT_CHANNELS.map((ch, idx) => {
-                    const active = selectedSlot === idx;
-                    const promoTag = PROMO_MAP[s.promos?.[ch]]?.tag;
-                    const tag = `${ch === 'official' ? '0%假' : ch === 'wholesale' ? '8折' : '5折'}·${promoTag}`;
+
+                <div className="grid h-full w-full grid-cols-3 grid-rows-3 gap-2 sm:gap-2.5">
+                  {state.board.map((cell, i) => {
+                    const cDef = cell ? COLORS[cell.drop.color] : null;
+                    const isWish = cell && cell.drop.color === state.wishColor;
+                    const rar = cell ? cell.drop.rarity : null;
                     return (
-                      <button
-                        key={ch}
-                        title={PROMO_MAP[s.promos?.[ch]]?.desc + "（促销每3分钟随风向刷新）"}
-                        onClick={() => { selectSlot(idx); sfx.click(); }}
-                        className={`flex items-center justify-between rounded-lg border-2 px-2 py-0.5 text-left text-[11px] font-black transition ${
-                          active ? 'border-[#3b2a1e] bg-[#ffd84d] shadow-sm' : 'border-[#3b2a1e]/25 bg-white hover:bg-[#fff6df]'
+                      <div
+                        key={i}
+                        onClick={() => cell && setInspectId(cell.drop.id)}
+                        className={`relative flex cursor-pointer flex-col items-center justify-center overflow-hidden rounded-2xl border transition-colors ${
+                          rar === 'SE' ? 'border-amber-300 bg-amber-400/15 shadow-[0_0_22px_rgba(251,191,36,0.55)]' : isWish ? 'border-amber-300/80 bg-amber-400/10 shadow-[inset_0_0_18px_rgba(251,191,36,0.2)]' : 'border-white/10 bg-black/25 hover:border-white/25'
                         }`}
+                        style={cell && !isWish ? { borderColor: `${cDef!.hex}55`, background: `radial-gradient(circle at 50% 42%, ${cDef!.hex}22 0%, rgba(0,0,0,0.25) 85%)` } : undefined}
+                        title={cell ? `${cell.drop.name}（${cDef!.name}）· 点击看大图` : `空展位 ${i + 1}`}
                       >
-                        <span className="text-[11px]">{CHANNEL_INFO[ch].short}<span className="ml-1 text-[10px] font-bold text-amber-800">{promoTag}</span></span>
-                        <span className="text-[#b83b26]">{boxUnitCost(s, curSid, ch)}金 {active && '✓'}</span>
-                      </button>
+                        <span className="absolute left-1.5 top-1 text-[9px] font-bold text-white/20">{i + 1}</span>
+                        {cell ? (
+                          <AnimatePresence mode="popLayout">
+                            <motion.div
+                              key={cell.uid}
+                              initial={{ scale: 0.2, y: -40, opacity: 0, rotate: -20 }}
+                              animate={{ scale: 1, y: 0, opacity: 1, rotate: 0 }}
+                              exit={{ scale: 0.4, opacity: 0 }}
+                              transition={{ type: 'spring', stiffness: 460, damping: 23 }}
+                              className="relative flex h-full w-full flex-col items-center justify-center"
+                            >
+                              {(rar === 'SE' || rar === 'SP') && (
+                                <div className="pointer-events-none absolute inset-0 opacity-95"><HiddenAura variant={rar === 'SE' ? 'se' : 'sp'} /></div>
+                              )}
+                              <img
+                                src={itemImageUrl(cell.drop.id)}
+                                alt={cell.drop.name}
+                                draggable={false}
+                                className={`relative z-10 h-[72%] w-[86%] object-contain ${rar === 'SE' ? 'drop-shadow-[0_0_12px_rgba(253,224,71,0.8)]' : 'drop-shadow-[0_6px_8px_rgba(0,0,0,0.45)]'}`}
+                              />
+                              {/* 底部颜色条：色盲也能靠字认颜色 */}
+                              <div className="absolute bottom-1 flex items-center gap-1 rounded-full bg-black/55 px-1.5 py-0.5 text-[9px] font-black" style={{ color: cDef!.hex }}>
+                                <span className="h-1.5 w-1.5 rounded-full" style={{ background: cDef!.hex }} /> {cDef!.short}
+                              </div>
+                              {cell.drop.kept && (
+                                <span className="absolute left-1 top-1 z-20 rounded bg-emerald-400 px-1 text-[8px] font-black text-black">NEW</span>
+                              )}
+                              {(rar === 'SR' || rar === 'SP' || rar === 'SE' || cell.drop.isMeme) && (
+                                <span className={`absolute right-1 top-1 z-20 rounded px-1 text-[8px] font-black ${rar === 'SE' ? 'bg-amber-300 text-black' : rar === 'SP' ? 'bg-pink-400 text-black' : cell.drop.isMeme ? 'bg-fuchsia-500 text-white' : 'bg-purple-500 text-white'}`}>
+                                  {rar === 'SR' ? 'SR' : rar === 'SP' ? 'SP' : rar === 'SE' ? 'SE' : '怪'}
+                                </span>
+                              )}
+                            </motion.div>
+                          </AnimatePresence>
+                        ) : (
+                          <span className="text-[11px] font-bold text-white/15">{COLORS[state.wishColor] && i === 4 ? '九宫格' : ''}</span>
+                        )}
+                      </div>
                     );
                   })}
                 </div>
-                {/* 开法 */}
-                <div className="mt-2 grid grid-cols-3 gap-2.5">
-                  {([
-                    ['single', '单盒'],
-                    ['five', '五连 9折'],
-                    ['case12', '端盒 9折'],
-                  ] as [OpenMode, string][]).map(([m, label]) => (
-                    <button
-                      key={m}
-                      onClick={() => { setMode(m); sfx.click(); }}
-                      className={`rounded-lg py-1.5 text-xs font-black transition ${mode === m ? 'sticker-btn-mint' : 'sticker-btn'}`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-                {mode !== 'single' && (
-                  <div className="mt-1 text-[10px] font-bold text-[#7c6450]">五连/端盒按「{CHANNEL_INFO[activeCh].short}」货源进货</div>
-                )}
-              </div>
 
-              {/* 系列列表（可滚动不挤压底部按钮） */}
-              <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto px-1 py-1 pr-0.5">
-                {SERIES_LIST.map((ser) => {
-                  const sid = ser.id;
-                  const unlocked = isSeriesUnlocked(s, sid);
-                  const active = curSid === sid;
-                  const price = mode === 'single' ? boxUnitCost(s, sid, s.channel) : bulkCost(s, sid, mode === 'five' ? 'five' : 'case12', s.channel);
-                  const freeN = s.freeBoxes[sid];
+                {/* 闪电对碰线 + 对撞公仔爆炸残影层 */}
+                <div className="pointer-events-none absolute inset-0 z-30">
+                  <AnimatePresence>
+                    {pairFxList.map((fx) => {
+                      const p0 = fx.idxs[0] ?? 0;
+                      const p1 = fx.idxs[1] ?? 1;
+                      const x1 = (p0 % 3) * 33.333 + 16.666, y1 = Math.floor(p0 / 3) * 33.333 + 16.666;
+                      const x2 = (p1 % 3) * 33.333 + 16.666, y2 = Math.floor(p1 / 3) * 33.333 + 16.666;
+                      const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
+                      return (
+                        <React.Fragment key={fx.id}>
+                          <svg viewBox="0 0 100 100" className="absolute inset-0 h-full w-full overflow-visible">
+                            <motion.line
+                              x1={x1} y1={y1} x2={x2} y2={y2}
+                              stroke="#fde047" strokeWidth="1.8" strokeLinecap="round"
+                              strokeDasharray="5 3"
+                              initial={{ opacity: 1 }}
+                              animate={{ opacity: [1, 1, 0] }}
+                              exit={{ opacity: 0 }}
+                              transition={{ duration: 0.32 }}
+                              style={{ filter: 'drop-shadow(0 0 4px #fbbf24)' }}
+                            />
+                            <motion.circle
+                              cx={mx} cy={my} r="3"
+                              fill="#fff7cc"
+                              initial={{ scale: 0, opacity: 1 }}
+                              animate={{ scale: [0.4, 2.6], opacity: [1, 0] }}
+                              transition={{ duration: 0.32 }}
+                            />
+                          </svg>
+                          {fx.ghosts.map((g) => (
+                            <motion.div
+                              key={g.item.uid}
+                              initial={{ opacity: 1, scale: 1, y: 0 }}
+                              animate={{ opacity: 0, scale: [1, 1.3, 0.3], y: -45, rotate: g.cellIndex === p0 ? -25 : 25 }}
+                              transition={{ duration: 0.33, ease: 'easeOut' }}
+                              className="absolute flex items-center justify-center p-1"
+                              style={{
+                                left: `${(g.cellIndex % 3) * 33.333}%`,
+                                top: `${Math.floor(g.cellIndex / 3) * 33.333}%`,
+                                width: '33.333%',
+                                height: '33.333%',
+                              }}
+                            >
+                              <img src={itemImageUrl(g.item.drop.id)} alt="" className="max-h-full max-w-full object-contain drop-shadow-[0_0_12px_rgba(253,224,71,0.9)]" />
+                            </motion.div>
+                          ))}
+                        </React.Fragment>
+                      );
+                    })}
+                  </AnimatePresence>
+
+                  {/* 飘字层 */}
+                  <AnimatePresence>
+                    {floats.map((f) => (
+                      <motion.div
+                        key={f.id}
+                        initial={{ opacity: 0, y: 8, scale: (f.scale ?? 1) * 0.6 }}
+                        animate={{ opacity: [0, 1, 1, 0], y: -44, scale: f.scale ?? 1 }}
+                        exit={{ opacity: 0 }}
+                        transition={{ duration: 0.92, ease: 'easeOut' }}
+                        className="absolute -translate-x-1/2 whitespace-nowrap text-sm font-black drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)] sm:text-base"
+                        style={{ left: `${f.x}%`, top: `${f.y}%`, color: f.color }}
+                      >
+                        {f.text}
+                      </motion.div>
+                    ))}
+                  </AnimatePresence>
+                </div>
+              </div>
+            </div>
+
+            {/* 右：直播间黄金按铃 */}
+            <div className="flex w-[72px] flex-col items-center gap-2 sm:w-[92px]">
+              <motion.button
+                key={bellTick}
+                initial={bellTick > 0 ? { rotate: 0, scale: 1 } : false}
+                animate={bellTick > 0 ? { rotate: [0, -16, 14, -10, 6, 0], scale: [1, 1.2, 1.12, 1.04, 1] } : {}}
+                transition={{ duration: 0.38 }}
+                onClick={() => { liveSfx.unlockAudio(); liveSfx.bell(sRef.current.streak, true); setBellTick((t) => t + 1); pushFloat('叮铃～', '#fde047', undefined, 1.2); }}
+                className="group flex flex-col items-center outline-none active:scale-95"
+                title="点我手动按铃助兴（叮当！）"
+              >
+                <svg viewBox="0 0 120 110" className="h-20 w-20 drop-shadow-[0_10px_18px_rgba(251,191,36,0.35)] sm:h-24 sm:w-24">
+                  <defs>
+                    <radialGradient id="bellGold" cx="38%" cy="28%" r="75%">
+                      <stop offset="0%" stopColor="#fffbeb" />
+                      <stop offset="35%" stopColor="#fde047" />
+                      <stop offset="80%" stopColor="#d97706" />
+                      <stop offset="100%" stopColor="#92400e" />
+                    </radialGradient>
+                  </defs>
+                  <ellipse cx="60" cy="96" rx="46" ry="10" fill="#451a03" />
+                  <ellipse cx="60" cy="92" rx="44" ry="9" fill="url(#bellGold)" />
+                  <path d="M22 88 C22 48, 38 30, 60 30 C82 30, 98 48, 98 88 Z" fill="url(#bellGold)" stroke="#b45309" strokeWidth="2" />
+                  <rect x="53" y="18" width="14" height="14" rx="4" fill="#b45309" />
+                  <circle cx="60" cy="16" r="9" fill="url(#bellGold)" stroke="#b45309" strokeWidth="1.5" />
+                  <path d="M34 68 C35 50, 43 42, 48 40" stroke="#ffffff" strokeWidth="5" strokeLinecap="round" opacity="0.65" fill="none" />
+                </svg>
+                <span className="rounded-full bg-amber-400/15 px-2.5 py-1 text-[10px] font-black text-amber-200 group-hover:bg-amber-400/25">按铃助兴</span>
+              </motion.button>
+              {state.streak > 0 && (
+                <div className={`rounded-xl px-2.5 py-1 text-center text-xs font-black ${state.streak >= 3 ? 'bg-fuchsia-500/30 text-fuchsia-200' : 'bg-white/10 text-white/80'}`}>
+                  连中 <span className="tabular text-base">{state.streak}</span>
+                </div>
+              )}
+            </div>
+
+            {/* 舞台内礼物横幅（左上悬浮） */}
+            <div className="pointer-events-none absolute left-1 top-1 z-40 flex flex-col gap-1.5">
+              <AnimatePresence>
+                {giftBanners.map((g) => (
+                  <motion.div
+                    key={g.id}
+                    initial={{ x: -140, opacity: 0 }}
+                    animate={{ x: 0, opacity: 1 }}
+                    exit={{ x: -120, opacity: 0 }}
+                    className="flex items-center gap-2 rounded-full border border-pink-300/40 bg-gradient-to-r from-fuchsia-600/85 to-amber-500/80 px-3 py-1 text-xs font-black text-white shadow-lg backdrop-blur-md"
+                  >
+                    <span className="text-base">{g.icon}</span>
+                    <span>感谢「{g.sender}」投喂 {g.giftName}</span>
+                  </motion.div>
+                ))}
+              </AnimatePresence>
+            </div>
+
+            {/* 舞台内战报横幅（顶部居中，非阻断） */}
+            <div className="pointer-events-none absolute left-1/2 top-0 z-40 w-full max-w-md -translate-x-1/2 px-2">
+              <AnimatePresence>
+                {waveBanner && (
+                  <motion.div
+                    key={waveBanner.id}
+                    initial={{ y: -24, opacity: 0, scale: 0.92 }}
+                    animate={{ y: 0, opacity: 1, scale: 1 }}
+                    exit={{ y: -18, opacity: 0 }}
+                    className={`rounded-2xl border px-4 py-2 text-center shadow-2xl backdrop-blur-xl ${
+                      waveBanner.tone === 'epic' ? 'border-amber-300/60 bg-gradient-to-r from-amber-500/90 to-pink-500/90 text-white' : waveBanner.tone === 'good' ? 'border-emerald-300/50 bg-emerald-500/85 text-white' : waveBanner.tone === 'bad' ? 'border-rose-300/40 bg-rose-600/85 text-white' : 'border-white/20 bg-[#211a3d]/95 text-white'
+                    }`}
+                  >
+                    <div className="text-sm font-black">{waveBanner.title}</div>
+                    {waveBanner.sub && <div className="mt-0.5 text-[11px] font-bold opacity-85">{waveBanner.sub}</div>}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+          </div>
+
+          {/* 底部主控制台 */}
+          <div className="mt-2 w-full max-w-[660px] rounded-3xl border border-white/12 bg-white/[0.05] p-3 shadow-2xl backdrop-blur-xl">
+            {/* 买袋行：选择买多少只放桌上，不自动开 */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {[10, 30, 100].map((n) => {
+                  const cost = n * currentSeries.packPrice;
+                  const active = batchSize === n;
+                  const afford = state.cash >= cost;
                   return (
                     <button
-                      key={sid}
-                      onClick={() => handleSelectSeries(sid)}
-                      style={{ backgroundColor: SERIES_PASTEL[sid] }}
-                      className={`relative flex w-full shrink-0 items-center gap-2 rounded-xl border-2 px-2 py-1.5 text-left transition ${
-                        active ? 'border-[#3b2a1e] shadow-[3px_3px_0_#3b2a1e] ring-2 ring-[#e8503a]' : 'border-[#3b2a1e] shadow-[2px_2px_0_#3b2a1e] hover:-translate-y-0.5'
-                      } ${unlocked ? '' : 'opacity-75 grayscale-[35%]'}`}
+                      key={n}
+                      onClick={() => handleBuy(n)}
+                      className={`rounded-xl border px-3 py-1.5 text-xs font-black transition active:translate-y-0.5 ${
+                        active ? 'border-fuchsia-300/70 bg-fuchsia-500/25 text-white' : 'border-white/10 bg-white/5 text-white/75 hover:bg-white/15'
+                      } ${afford ? '' : 'opacity-65'}`}
                     >
-                      <img src={boxImgUrl(sid)} alt={ser.name} className="h-10 w-10 shrink-0 object-contain drop-shadow" />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5">
-                          <span className="truncate text-xs font-black">{ser.name}</span>
-                          {active && (
-                            <span className="shrink-0 rounded border border-[#3b2a1e] bg-[#e8503a] px-1.5 py-0.5 text-[9px] font-black text-white">当前</span>
-                          )}
-                        </div>
-                        <div className="text-[9px] font-bold text-[#7c6450]">NO.{SERIES_LIST.findIndex((x) => x.id === sid) + 1} · {ser.specLabel}</div>
-                        {unlocked ? (
-                          <div className="mt-0.5 flex flex-wrap items-center gap-1 text-xs font-black text-[#b83b26]">
-                            <span>{mode === 'single' && freeN > 0 ? `免费券剩 ${freeN}` : `${formatNum(price)} 金`}</span>
-                            {(s.seTickets?.[sid] ?? 0) > 0 && <span className="rounded bg-[#ffd84d] px-1 text-[9px] font-black text-[#7c2d12]">🎟️必中券×{s.seTickets[sid]}</span>}
-                            {s.hotSeries === sid && <span title={`热搜返金加成中（品质返金 +${talentLv(s, 'hotBoost') > 0 ? 20 : 12}%）`} className="rounded bg-amber-300 px-1 text-[9px] text-[#3b2a1e]">热搜</span>}
-                          </div>
-                        ) : (
-                          <div className="mt-1 flex items-center gap-1 text-[10px] font-black text-[#6b5543]">
-                            <Lock className="h-3 w-3" /> 店长 Lv.{seriesUnlockLv(sid)} 解锁
-                          </div>
-                        )}
+                      买 {n} 袋 <span className="ml-1 text-amber-300">¥{formatGold(cost)}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => toggleSetting('autoRefill')}
+                  className={`rounded-xl px-2.5 py-1.5 text-[11px] font-bold transition ${state.settings.autoRefill ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-400/40' : 'bg-white/5 text-white/45'}`}
+                  title="开启后：按住空格或开启无影手时，桌上拆空会自动续买当前批量"
+                >
+                  {state.settings.autoRefill ? '✓ 自动续袋' : '自动续袋'}
+                </button>
+                <button
+                  onClick={() => toggleSetting('noInterrupt')}
+                  className={`rounded-xl px-2.5 py-1.5 text-[11px] font-bold transition ${state.settings.noInterrupt ? 'bg-cyan-500/20 text-cyan-200 ring-1 ring-cyan-400/40' : 'bg-white/5 text-white/45'}`}
+                  title="开启后隐藏款只在直播间弹横幅，不弹全屏，狂拆完全不断档"
+                >
+                  {state.settings.noInterrupt ? '⚡ 狂拆免打断' : '隐藏弹全屏'}
+                </button>
+              </div>
+            </div>
+
+            {/* 主拆袋操作行 */}
+            <div className="mt-2.5 flex items-stretch gap-2.5">
+              <motion.button
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  liveSfx.unlockAudio();
+                  holdingMouseRef.current = true;
+                  const now = performance.now();
+                  if (now - lastManualRipRef.current > 30) {
+                    lastManualRipRef.current = now;
+                    lastRipTimeRef.current = Date.now();
+                    doRipOnce(true);
+                    addFrenzyGauge(8);
+                  }
+                }}
+                onClick={(e) => {
+                  if (e.detail === 0) { liveSfx.unlockAudio(); doRipOnce(true); addFrenzyGauge(8); }
+                }}
+                onPointerUp={() => { holdingMouseRef.current = false; }}
+                onPointerLeave={() => { holdingMouseRef.current = false; }}
+                onPointerCancel={() => { holdingMouseRef.current = false; }}
+                animate={state.lifetimeOpened < 8 && state.queue > 0 ? { scale: [1, 1.025, 1] } : { scale: 1 }}
+                transition={{ repeat: Infinity, duration: 1.3 }}
+                className={`relative flex-1 overflow-hidden rounded-2xl px-4 py-3.5 text-left shadow-2xl transition select-none ${
+                  frenzyActive
+                    ? 'bg-gradient-to-r from-amber-400 via-pink-500 to-amber-400 text-black shadow-amber-500/40'
+                    : 'bg-gradient-to-r from-pink-500 via-fuchsia-500 to-amber-400 text-white shadow-fuchsia-500/35 hover:brightness-110'
+                }`}
+              >
+                <div className="text-xl font-black tracking-wide sm:text-2xl">
+                  {frenzyActive ? '⚡ 无影手爆发中！' : '✂️ 按住狂撕盲袋！'}
+                </div>
+                <div className="text-xs font-bold opacity-90">狂点这里 · 或按住键盘【空格键】连拆不停手</div>
+              </motion.button>
+
+              <button
+                onClick={handleRipAll}
+                className="flex shrink-0 flex-col items-center justify-center rounded-2xl border border-cyan-300/40 bg-gradient-to-b from-cyan-500/25 to-blue-600/25 px-4 py-2 font-black text-cyan-100 transition hover:from-cyan-500/40 hover:to-blue-600/40 active:translate-y-0.5 sm:px-6"
+                title="瞬间拆完桌上所有盲袋（隐藏款合并一次全屏展示）"
+              >
+                <Zap className="mb-0.5 h-5 w-5 text-cyan-300" />
+                <span className="text-sm">一键全拆</span>
+              </button>
+            </div>
+
+            {/* 手速条 */}
+            <div className="mt-2 flex items-center gap-2.5">
+              <span className={`shrink-0 text-[10px] font-black ${frenzyActive ? 'text-amber-300' : 'text-cyan-200/80'}`}>
+                {frenzyActive ? '🔥 无影手爆发' : '⚡ 手速狂暴值'}
+              </span>
+              <div className="h-2 flex-1 overflow-hidden rounded-full bg-black/40">
+                <div
+                  className={`h-full rounded-full transition-all duration-75 ${frenzyActive ? 'bg-gradient-to-r from-amber-300 via-pink-400 to-amber-300 animate-pulse' : 'bg-gradient-to-r from-cyan-400 via-fuchsia-400 to-amber-300'}`}
+                  style={{ width: `${frenzyActive ? 100 : frenzyGauge}%` }}
+                />
+              </div>
+              <span className="w-10 text-right text-[10px] font-bold text-white/50">{frenzyActive ? 'MAX' : `${Math.round(frenzyGauge)}%`}</span>
+            </div>
+          </div>
+        </main>
+
+        {/* 右栏：货盘、阴间专场、押注、出货记录 */}
+        <aside className="order-3 flex w-full flex-col gap-3 overflow-y-auto lg:h-full lg:w-[272px] xl:w-[290px]" style={{ scrollbarWidth: 'none' }}>
+          {/* 盲盒货盘 */}
+          <div className="rounded-3xl border border-white/10 bg-white/[0.03] p-3">
+            <div className="mb-2 flex items-center justify-between">
+              <h3 className="text-xs font-black text-white/90">🛍 今天卖哪盘盲袋？</h3>
+              {state.queue > 0 && <span className="text-[10px] font-bold text-amber-200/70">拆完这 {state.queue} 袋可换盘</span>}
+            </div>
+            <div className="grid grid-cols-2 gap-2 lg:grid-cols-1">
+              {SERIES_META.map((s) => {
+                const unlocked = isSeriesUnlocked(state, s.id);
+                const selected = state.seriesId === s.id;
+                const canSwitch = state.queue === 0 && unlocked;
+                return (
+                  <button
+                    key={s.id}
+                    disabled={!unlocked || (!selected && !canSwitch)}
+                    onClick={() => {
+                      if (!unlocked || state.queue > 0) return;
+                      liveSfx.click();
+                      sRef.current.seriesId = s.id;
+                      commit();
+                    }}
+                    className={`flex items-center gap-2.5 rounded-2xl border p-2 text-left transition ${
+                      selected ? 'border-white/40 bg-white/10 ring-1 ring-fuchsia-400/50' : unlocked ? 'border-white/10 bg-white/[0.04] hover:bg-white/10' : 'border-white/5 bg-black/20 opacity-65'
+                    }`}
+                  >
+                    <div className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-xl" style={{ background: selected ? s.accent + '33' : 'rgba(255,255,255,0.05)' }}>
+                      <img src={boxArtUrl(s.id)} alt="" className="h-10 w-10 object-contain drop-shadow" loading="lazy" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between">
+                        <span className={`truncate text-xs font-black ${unlocked ? 'text-white' : 'text-white/50'}`}>{s.name}</span>
+                        <span className="ml-1 shrink-0 text-xs font-black text-amber-300">¥{s.packPrice}</span>
+                      </div>
+                      <div className="mt-0.5 text-[10px] font-bold text-white/45">
+                        {unlocked ? (selected ? `✓ 正在播 · 袋价/只` : '已解锁 · 点击切换') : `🔒 累计拆 ${s.unlockAt} 只解锁（已 ${Math.min(s.unlockAt, state.lifetimeOpened)}）`}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 阴间专场 + 数据 */}
+          <div className="rounded-3xl border border-fuchsia-400/20 bg-gradient-to-br from-fuchsia-500/10 to-violet-500/5 p-3">
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="flex items-center gap-1.5 text-xs font-black text-fuchsia-200">🎭 阴间盲袋专场</div>
+                <p className="mt-0.5 text-[10px] leading-snug text-white/55">离谱款概率 5% → <b className="text-fuchsia-200">30%</b>，专治精神正常</p>
+              </div>
+              <button
+                onClick={() => toggleSetting('memeParty')}
+                className={`h-7 w-12 shrink-0 rounded-full p-1 transition ${state.settings.memeParty ? 'bg-fuchsia-500' : 'bg-white/15'}`}
+              >
+                <div className={`h-5 w-5 rounded-full bg-white shadow transition-transform ${state.settings.memeParty ? 'translate-x-5' : 'translate-x-0'}`} />
+              </button>
+            </div>
+            <div className="mt-2.5 grid grid-cols-4 gap-1.5 text-center text-[10px]">
+              <div className="rounded-xl bg-black/25 py-1.5"><div className="text-white/45">大隐藏</div><div className="font-black text-amber-300">{state.stats.seCount}</div></div>
+              <div className="rounded-xl bg-black/25 py-1.5"><div className="text-white/45">小隐藏</div><div className="font-black text-pink-300">{state.stats.spCount}</div></div>
+              <div className="rounded-xl bg-black/25 py-1.5"><div className="text-white/45">离谱款</div><div className="font-black text-fuchsia-300">{state.stats.memeCount}</div></div>
+              <div className="rounded-xl bg-black/25 py-1.5"><div className="text-white/45">单波纪录</div><div className="font-black text-cyan-300">{state.stats.maxWaveItems}</div></div>
+            </div>
+          </div>
+
+          {/* 押一把 20 袋豪赌 */}
+          <div className="rounded-3xl border border-amber-400/20 bg-amber-500/[0.05] p-3">
+            <div className="flex items-center justify-between">
+              <h3 className="flex items-center gap-1.5 text-xs font-black text-amber-200"><Dices className="h-3.5 w-3.5" /> 押一把！豪赌 20 袋</h3>
+              <span className="text-[10px] font-bold text-white/45">{state.queue === 0 ? '现在可押' : `剩 ${state.queue} 袋拆完可押`}</span>
+            </div>
+            {state.activeBet ? (
+              <div className="mt-2 rounded-xl border border-amber-300/40 bg-amber-400/15 px-3 py-2 text-xs font-black text-amber-100">
+                已下注：{state.activeBet.label}（赢返 ¥{formatGold(state.activeBet.stake * state.activeBet.mult)}）
+              </div>
+            ) : (
+              <div className="mt-2 space-y-1.5">
+                {([
+                  { id: 'pairs' as const, tag: '🎯 对子王', cond: '20袋对碰 ≥ 23对', mult: 2.4 },
+                  { id: 'hidden' as const, tag: '🌸 隐藏冲刺', cond: '20袋出小隐藏/大隐藏', mult: 1.5 },
+                  { id: 'jackpot' as const, tag: '👑 天选大隐藏', cond: '20袋直接出大隐藏', mult: 4.2 },
+                ]).map((b) => {
+                  const stake = currentSeries.packPrice * 10;
+                  const total = currentSeries.packPrice * 30;
+                  const can = state.queue === 0 && state.cash >= total;
+                  return (
+                    <button
+                      key={b.id}
+                      disabled={!can}
+                      onClick={() => handleBet(b.id)}
+                      className={`flex w-full items-center justify-between rounded-xl border px-2.5 py-1.5 text-left text-xs transition ${
+                        can ? 'border-amber-300/25 bg-white/5 hover:border-amber-300/60 hover:bg-amber-400/15' : 'border-white/5 bg-black/20 opacity-45'
+                      }`}
+                    >
+                      <div>
+                        <div className="font-black text-white">{b.tag} <span className="ml-1 text-[10px] font-bold text-white/60">{b.cond}</span></div>
+                        <div className="text-[10px] font-bold text-white/50">投入 ¥{formatGold(total)}（含20袋+注）→ 赢额外彩金 ¥{formatGold(stake * b.mult)}</div>
                       </div>
                     </button>
                   );
                 })}
               </div>
-            </>
-          ) : (
-            <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto px-1 py-1 pr-0.5">
-              {UPGRADES.map((u) => {
-                const lv = s.upgrades[u.id];
-                const cost = upgradeCost(u.id, lv);
-                const maxed = lv >= u.maxLv;
-                const canAfford = !maxed && s.gold >= cost;
-                const iconName = u.id === 'auto' ? 'machine' : u.id === 'recycle' ? 'recycle' : u.id === 'luck' ? 'luck' : u.id === 'shelf' ? 'shelf' : 'machine';
-                return (
-                  <div key={u.id} className="sticker-card shrink-0 p-2.5">
-                    <div className="flex items-center justify-between">
-                      <span className="flex items-center gap-1.5 text-xs font-black">
-                        <img src={iconUrl(iconName)} alt="" className="h-5 w-5 object-contain" /> {u.name}
-                      </span>
-                      <span className="rounded bg-[#f3e5cd] px-1.5 py-0.5 text-[10px] font-black">Lv.{lv}/{u.maxLv}</span>
-                    </div>
-                    <div className="mt-1 text-[10px] font-bold text-[#5c4632]">{u.effectText(lv)}</div>
-                    <div className="mt-0.5 text-[10px] font-semibold text-[#8c7259]">{maxed ? '已满级' : u.nextText(lv)}</div>
-                    <button
-                      disabled={!canAfford}
-                      onClick={() => {
-                        const ns = buyUpgrade(gsRef.current, u.id as UpgradeId);
-                        if (ns !== gsRef.current) {
-                          commitState(ns);
-                          updateOnboard((d) => ({ ...d, upgBought: true }));
-                          sfx.upgrade();
-                          emitFx({ type: 'burst', color: '#fcd34d', count: 20 });
-                        }
-                      }}
-                      className={`mt-2 w-full rounded-lg py-1.5 text-xs font-black ${canAfford ? 'sticker-btn-coral' : 'sticker-btn'}`}
-                    >
-                      {maxed ? '已满级' : u.id === 'auto' && lv === 0 ? `解锁自动机 · ${formatNum(cost)}金` : `升级 · ${formatNum(cost)}金`}
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          {/* 左下固定功能入口 */}
-          <div className="grid shrink-0 grid-cols-3 gap-3 px-1.5 pb-1.5 pt-2">
-            <button onClick={() => { setBinderOpen(true); sfx.click(); }} title="图鉴：查看收集进度、精修品相、放大欣赏公仔" className={`sticker-btn flex flex-col items-center rounded-xl py-2 text-[11px] font-black ${questActiveOn('dex') ? 'ring-4 ring-[#ffd84d] animate-pulse' : ''}`}>
-              <BookOpen className="mb-0.5 h-4 w-4" /> 图鉴
-            </button>
-            <button onClick={() => { setShowcaseOpen(true); sfx.click(); }} title="展柜：摆放公仔赚挂机金币（只补空位不顶掉）" className={`sticker-btn flex flex-col items-center rounded-xl py-2 text-[11px] font-black ${questActiveOn('showcase') ? 'ring-4 ring-[#ffd84d] animate-pulse' : ''}`}>
-              <LayoutGrid className="mb-0.5 h-4 w-4" /> 展柜
-            </button>
-            <button title="声望天赋树：用星章点亮改变规则的天赋（正常升级就送星章，不用重开）" onClick={() => { setPrestigeOpen(true); sfx.click(); }} className="sticker-btn relative flex flex-col items-center rounded-xl py-2 text-[11px] font-black">
-              <Crown className="mb-0.5 h-4 w-4" /> 天赋
-              {TALENT_NODES.some((n) => canBuyTalent(s, n.id)) && <span className="absolute -right-1 -top-1 h-3 w-3 rounded-full border border-[#3b2a1e] bg-[#e8503a] animate-ping" />}
-            </button>
+            )}
           </div>
-        </aside>
 
-        {/* 中间实景店铺场景 */}
-        <section className="relative flex min-h-[600px] flex-col overflow-hidden rounded-2xl border-2 border-[#3b2a1e] shadow-[4px_4px_0_#3b2a1e] lg:min-h-0">
-          <img src={sceneImgUrl()} alt="" className="pointer-events-none absolute inset-0 h-full w-full object-cover" draggable={false} />
-          <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-white/10 via-transparent to-[#5b3d1e]/10" />
-
-          {/* 顶部信息浮条 */}
-          <div className="pointer-events-none relative z-20 flex flex-wrap items-start justify-between gap-2 p-2.5">
-            <div className="pointer-events-auto rounded-xl border-2 border-[#3b2a1e] bg-[#fffcf3]/95 px-3 py-1.5 text-[11px] font-black shadow-[3px_3px_0_#3b2a1e]">
-              <span className="text-[#8c7259]">墙上 C 位</span> {wallIds.length}/{wallCapacity(s)} · <span className="text-emerald-700">+{formatNum(gps)}金/秒</span>
+          {/* 公会坑位费 */}
+          <div className="rounded-3xl border border-white/10 bg-white/[0.03] p-3">
+            <div className="flex items-center justify-between text-xs font-bold text-white/80">
+              <span>📋 公会坑位费</span>
+              <span className="font-black text-amber-200">¥{formatGold(currentRentAmount(state))}</span>
             </div>
-
-            <div
-              title={`规则：当前系列大隐藏基础概率 ${(SE_BASE_BY_ID[curSid] * 100).toFixed(1)}%；连续 ${BALANCE.seSoftStart} 盒没出后，之后每盒概率都会额外增加；最迟第 ${BALANCE.seHardCap} 盒必出大隐藏！`}
-              className="pointer-events-auto w-64 cursor-help rounded-xl border-2 border-[#3b2a1e] bg-[#fffcf3]/95 px-3 py-1.5 shadow-[3px_3px_0_#3b2a1e] sm:w-72"
-            >
-              <div className="flex items-center justify-between text-[11px] font-black">
-                <span className="flex items-center gap-1"><Sparkles className="h-3.5 w-3.5 text-amber-500" /> 大隐藏概率</span>
-                <span className="text-sm font-black text-[#e8503a]">{(seRateNow * 100).toFixed(2)}%</span>
-              </div>
-              <div className="mt-1 h-2 overflow-hidden rounded-full bg-[#efe3d0]">
-                <div className={`h-full transition-all ${s.sinceSe >= BALANCE.seSoftStart ? 'bg-[#e8503a]' : 'bg-amber-400'}`} style={{ width: `${pityPct}%` }} />
-              </div>
-              <div className="mt-1 text-[10px] font-bold text-[#6b5543]">
-                {s.sinceSe < BALANCE.seSoftStart
-                  ? `再拆 ${BALANCE.seSoftStart - s.sinceSe} 盒后概率开始提升`
-                  : '🔥 概率提升中！'}
-                <span className="float-right text-[#8c7259]">第{BALANCE.seHardCap}盒必出</span>
-              </div>
+            <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/10">
+              <div className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-fuchsia-400" style={{ width: `${(state.rentProgress / RENT_EVERY_PAID) * 100}%` }} />
             </div>
-
-            <div className="pointer-events-auto rounded-xl border-2 border-[#3b2a1e] bg-[#ffd84d] px-3 py-1.5 text-[11px] font-black shadow-[3px_3px_0_#3b2a1e]">
-              热搜：{SERIES_MAP[s.hotSeries].name}
+            <div className="mt-1.5 flex justify-between text-[10px] text-white/45">
+              <span>买满 40 袋结算一次</span>
+              <span>{state.rentProgress}/40 袋 · 看图鉴不扣</span>
             </div>
           </div>
 
-          {/* 墙上两层展柜（随装修皮肤切换 6 种橱窗与 6 种统一底座） */}
-          <ShowcaseFrame gameState={s} onInspect={(tid) => { setInspectToyId(tid); sfx.click(); }} />
-
-          {/* 左右侧墙海报（安全走廊位置：x 宽 < 66px，中央展柜占 68% 居中两边完全错开） */}
-          {s.decorEquipped?.wallArtL && DECOR_MAP[s.decorEquipped.wallArtL]?.artKey && (
-            <button
-              data-deco="wallArtL"
-              onClick={() => setDecorOpen(true)}
-              title={`${DECOR_MAP[s.decorEquipped.wallArtL].name}（点击打开装修更换）`}
-              className="pointer-events-auto absolute z-10 w-14 rounded-sm border-[3px] border-[#8c6239] bg-white p-0.5 shadow-md transition-transform hover:scale-105 sm:w-16"
-              style={{ left: '1.5%', top: '14%' }}
-            >
-              <img src={decoArtUrl(DECOR_MAP[s.decorEquipped.wallArtL].artKey!)} alt="海报" className="w-full object-cover" draggable={false} />
-            </button>
-          )}
-          {s.decorEquipped?.wallArtR && DECOR_MAP[s.decorEquipped.wallArtR]?.artKey && (
-            <button
-              data-deco="wallArtR"
-              onClick={() => setDecorOpen(true)}
-              title={`${DECOR_MAP[s.decorEquipped.wallArtR].name}（点击打开装修更换）`}
-              className="pointer-events-auto absolute z-10 w-14 rounded-sm border-[3px] border-[#8c6239] bg-white p-0.5 shadow-md transition-transform hover:scale-105 sm:w-16"
-              style={{ right: '1.5%', top: '14%' }}
-            >
-              <img src={decoArtUrl(DECOR_MAP[s.decorEquipped.wallArtR].artKey!)} alt="海报" className="w-full object-cover" draggable={false} />
-            </button>
-          )}
-
-          {/* 左右海报下方的小搁板与摆件 */}
-          {s.decorEquipped?.propL && DECOR_MAP[s.decorEquipped.propL]?.artKey && (
-            <div data-deco="propL" className="pointer-events-none absolute z-10 flex flex-col items-center" style={{ left: '1.8%', top: '34%' }}>
-              <img src={decoArtUrl(DECOR_MAP[s.decorEquipped.propL].artKey!)} alt="摆件" className="h-11 w-11 object-contain drop-shadow-sm" draggable={false} />
-              <div className="h-1.5 w-14 rounded-sm bg-[#b98a56] shadow" />
+          {/* 最近拆出（点击看大图） */}
+          <div className="rounded-3xl border border-white/10 bg-white/[0.03] p-3">
+            <div className="mb-2 flex items-center justify-between text-xs font-black text-white/80">
+              <span>🎁 刚拆出来的宝贝</span>
+              <span className="text-[10px] font-normal text-white/40">点图看大图</span>
             </div>
-          )}
-          {s.decorEquipped?.propR && DECOR_MAP[s.decorEquipped.propR]?.artKey && (
-            <div data-deco="propR" className="pointer-events-none absolute z-10 flex flex-col items-center" style={{ right: '1.8%', top: '34%' }}>
-              <img src={decoArtUrl(DECOR_MAP[s.decorEquipped.propR].artKey!)} alt="摆件" className="h-11 w-11 object-contain drop-shadow-sm" draggable={false} />
-              <div className="h-1.5 w-14 rounded-sm bg-[#b98a56] shadow" />
-            </div>
-          )}
-
-          {/* 顶部灯饰：彩灯串与霓虹灯牌均挂在左右侧墙走廊（海报正上方、胶囊下方，互不遮挡） */}
-          {s.decorEquipped?.ceiling === 'ceil_lights' && (
-            <>
-              {['left', 'right'].map((side) => (
-                <svg data-deco={`ceil_lights_${side}`} key={side} viewBox="0 0 120 26" className="pointer-events-none absolute z-10 h-5 w-[72px]" style={{ [side]: '1.2%', top: '10.4%' } as React.CSSProperties}>
-                  <path d="M2 4 Q60 26 118 4" stroke="#5c4632" strokeWidth="2.4" fill="none" />
-                  {[14, 36, 60, 84, 106].map((x, i) => {
-                    const cols = ['#f43f5e', '#fbbf24', '#34d399', '#38bdf8', '#c084fc'];
-                    const y = 8 + Math.sin((x / 120) * Math.PI) * 11;
-                    const c = cols[i % cols.length];
-                    return <circle key={x} cx={x} cy={y} r="4.8" fill={c} stroke="#fff" strokeWidth="0.8" className="animate-pulse" style={{ filter: `drop-shadow(0 0 5px ${c})`, animationDelay: `${i * 0.3}s` }} />;
-                  })}
-                </svg>
-              ))}
-            </>
-          )}
-          {s.decorEquipped?.ceiling === 'ceil_neon' && (
-            <>
-              <div data-deco="ceil_neon_l" className="pointer-events-none absolute z-10 flex h-5 w-[72px] items-center justify-center rounded-md border border-fuchsia-400 bg-[#1a1033]/90 text-[9px] font-black tracking-widest text-cyan-200" style={{ left: '1.2%', top: '10.4%', boxShadow: '0 0 10px rgba(232,121,249,0.7), inset 0 0 6px rgba(34,211,238,0.4)' }}>
-                潮玩馆
-              </div>
-              <div data-deco="ceil_neon_r" className="pointer-events-none absolute z-10 flex h-5 w-[72px] items-center justify-center rounded-md border border-cyan-300 bg-[#1a1033]/90 text-[9px] font-black tracking-widest text-fuchsia-200" style={{ right: '1.2%', top: '10.4%', boxShadow: '0 0 10px rgba(34,211,238,0.7), inset 0 0 6px rgba(232,121,249,0.4)' }}>
-                OPEN
-              </div>
-            </>
-          )}
-
-          {/* 桌面交互区：左侧实体自动机 + 中央三盒混摆 + 右侧2号机/猎奇展示角 */}
-          <div className="absolute inset-x-0 bottom-0 top-[33.5%] z-10 flex flex-col items-center justify-between px-2.5 pb-2.5 pt-1">
-            <div className="relative grid min-h-0 w-full flex-1 grid-cols-[176px_minmax(0,1fr)_160px] items-end gap-1.5 pb-1 px-1 sm:gap-2.5">
-              {s.decorEquipped?.tablecloth && s.decorEquipped.tablecloth !== 'tc_none' && (
-                <div className={`pointer-events-none absolute bottom-1 left-1/2 z-0 h-10 w-[56%] -translate-x-1/2 rounded-[50%] border-2 border-amber-300/80 shadow-inner ${s.decorEquipped.tablecloth === 'tc_green' ? 'bg-emerald-800/85' : 'bg-rose-900/85'}`} />
-              )}
-              {/* 左桌机器区：自动开盒机整体靠左摆放，双机天赋解锁后并排 */}
-              <div className="flex items-end justify-start gap-1">
-                <TableMachine
-                  bayIndex={1}
-                  unlocked={s.upgrades.auto > 0}
-                  enabled={s.autoEnabled}
-                  onToggle={() => commitState({ ...gsRef.current, autoEnabled: !s.autoEnabled })}
-                  sid={s.autoSeries}
-                  unlockedSids={SERIES_ORDER.filter((sid) => isSeriesUnlocked(s, sid))}
-                  onSelectSeries={(sid) => commitState({ ...gsRef.current, autoSeries: sid })}
-                  speedLabel={`${(1 / (autoIntervalSec(s.upgrades.auto) / (1 + talentLv(s, 'autoSpeed') * 0.08))).toFixed(2)}/s`}
-                  kick={machineUi.k1}
-                  lastItemImg={machineUi.img1}
-                  onGoUpgrade={() => setLeftTab('upg')}
-                  coatingFilter={machineCoatingFilter(s)}
-                  compact={talentLv(s, 'secondMachine') > 0}
-                />
-                {talentLv(s, 'secondMachine') > 0 && (
-                  <TableMachine
-                    bayIndex={2}
-                    unlocked={s.upgrades.auto > 0}
-                    enabled={s.autoEnabled2}
-                    onToggle={() => commitState({ ...gsRef.current, autoEnabled2: !s.autoEnabled2 })}
-                    sid={s.autoSeries2}
-                    unlockedSids={SERIES_ORDER.filter((sid) => isSeriesUnlocked(s, sid))}
-                    onSelectSeries={(sid) => commitState({ ...gsRef.current, autoSeries2: sid })}
-                    speedLabel="协同"
-                    kick={machineUi.k2}
-                    lastItemImg={machineUi.img2}
-                    onGoUpgrade={() => setLeftTab('upg')}
-                    coatingFilter={machineCoatingFilter(s)}
-                    compact
-                  />
-                )}
-              </div>
-
-              {/* 中央：三货源盲盒同台 */}
-              <div className="flex items-end justify-center gap-1.5 sm:gap-2.5">
-                {offers.map((ofr, idx) =>
-                  ofr ? (
-                    <TableOfferCard
-                      key={idx}
-                      offer={ofr}
-                      gameState={s}
-                      selected={selectedSlot === idx}
-                      omenEnabled={omenTalentOn}
-                      burstSignal={slotBursts[idx]}
-                      onOpen={() => openSlotByIndex(idx)}
-                      onRefund={() => handleRefundSlot(idx)}
-                      onSelect={() => selectSlot(idx)}
-                    />
-                  ) : null,
-                )}
-              </div>
-
-              {/* 右桌：猎奇邪神围观展台（用途明确：放盗版邪神收门票，没摆时显示空位牌） */}
-              <button
-                onClick={() => setShowcaseOpen(true)}
-                title="猎奇邪神围观展台：把开出的盗版邪神摆上来收门票（每只 +5 金/秒），点击管理"
-                className="flex h-[208px] w-full flex-col items-end justify-end pb-0.5 text-right transition-transform hover:-translate-y-0.5"
-              >
-                {s.bootShowcaseIds.length > 0 ? (
-                  <div className="flex w-full items-end justify-end gap-1">
-                    {s.bootShowcaseIds.slice(0, 2).map((bid) => (
-                      <img key={bid} src={bootlegImgUrl(bid)} alt="邪神" className="h-28 w-1/2 object-contain drop-shadow-[0_8px_6px_rgba(59,42,30,0.35)] animate-bounce" style={{ animationDuration: '2.2s' }} />
-                    ))}
-                  </div>
-                ) : (
-                  <div className="mb-2 flex h-28 w-full flex-col items-center justify-center rounded-xl border-2 border-dashed border-[#6d3b8e]/40 bg-white/25 p-2 text-center">
-                    <span className="text-lg">😈</span>
-                    <span className="text-[10px] font-black text-[#5b356b]">空邪神展位</span>
-                    <span className="text-[9px] font-semibold leading-tight text-[#6b5543]">开出盗版可摆上收门票</span>
-                  </div>
-                )}
-                <div className="mt-0.5 w-full rounded-xl border-2 border-[#3b2a1e] bg-[#f3e8ff] px-1.5 py-1.5 text-center text-[10px] font-black text-[#4c1d95] shadow-[2px_2px_0_#3b2a1e]">
-                  猎奇围观 +{s.bootShowcaseIds.length * 5}金/s
-                  <div className="text-[9px] font-bold text-[#7e5aa6]">点我摆上邪神</div>
-                </div>
-              </button>
-            </div>
-
-            {/* 固定 4 格战利品展示槽（高度恒定，主按钮绝不动） */}
-            <div className="grid h-[74px] shrink-0 grid-cols-4 grid-rows-1 gap-2 overflow-hidden w-full max-w-lg">
-              {[0, 1, 2, 3].map((idx) => {
-                const item = pops[idx];
-                if (!item) {
+            {recentDrops.length === 0 ? (
+              <p className="py-3 text-center text-xs text-white/35">还没开拆，手痒了吧～</p>
+            ) : (
+              <div className="grid grid-cols-6 gap-1.5">
+                {recentDrops.map((r) => {
+                  const c = COLORS[r.drop.color];
+                  const rar = r.drop.rarity;
+                  const border = rar === 'SE' ? '#facc15' : rar === 'SP' ? '#f472b6' : rar === 'SR' ? '#a855f7' : r.drop.isMeme ? '#e879f9' : `${c.hex}55`;
                   return (
-                    <div key={idx} className="flex h-[74px] flex-col items-center justify-center rounded-xl border-2 border-dashed border-[#3b2a1e]/25 bg-[#fffcf3]/45 text-[10px] font-bold text-[#7c6450]/70">
-                      战利品位
-                    </div>
-                  );
-                }
-                const r = item.r;
-                const isBoot = !!r.isFake;
-                const bootDef = isBoot ? BOOTLEG_MAP[r.bootlegId ?? 'boot_1'] : undefined;
-                const name = isBoot ? bootDef?.name ?? '邪神' : r.toy?.name ?? '';
-                const qInfo = !isBoot && r.qualityIndex !== undefined ? QUALITY_INFO[QUALITY_LIST[r.qualityIndex]] : null;
-                const neg = r.cashDelta < 0;
-                return (
-                  <button
-                    key={idx}
-                    onClick={() => { setInspectToyId(isBoot ? bootDef?.id ?? 'boot_1' : r.toy!.id); sfx.click(); }}
-                    className={`relative flex h-[74px] items-center gap-1.5 overflow-hidden rounded-xl border-2 bg-[#fffcf3] p-1.5 text-left transition-transform active:scale-95 shadow-[2px_2px_0_#3b2a1e] ${
-                      r.toy?.rarity === 'SE' ? 'border-[#d99a16] ring-2 ring-amber-300' : 'border-[#3b2a1e]'
-                    }`}
-                    title="点击放大鉴赏"
-                  >
-                    <img src={isBoot ? bootlegImgUrl(bootDef!.id) : toyImgUrl(r.toy!.id)} alt={name} className="h-12 w-10 shrink-0 object-contain" draggable={false} />
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-[10px] font-black leading-tight">{name}</div>
-                      <div className={`mt-1 truncate rounded px-1 py-0.5 text-[9px] font-black leading-tight ${neg ? 'bg-[#e8503a] text-white' : 'bg-emerald-100 text-emerald-800'}`}>
-                        {isBoot ? (r.isViralFake ? `爆款+${formatNum(r.cashDelta)}` : `盗版 ${r.cashDelta}`) : `${['残次','普通','良品','精品','极品'][r.qualityIndex ?? 2]} +${formatNum(r.cashDelta)}`}
-                      </div>
-                    </div>
-                    {(r.starDropped ?? 0) > 0 && <span title="额外获得巡展星章" className="absolute left-1 top-1 z-10 rounded bg-amber-400 px-1 text-[8px] font-black text-amber-950">+{r.starDropped}星章</span>}
-                    {r.isNew && !isBoot ? <span className="absolute right-1 top-1 rounded bg-[#e8503a] px-1 text-[8px] font-black text-white">NEW</span> : (!isBoot && r.shardGain > 0 && <span title={`重复公仔自动转化为 ${r.shardGain} 碎片`} className="absolute right-1 top-1 rounded bg-purple-600 px-1 text-[8px] font-black text-white">+{r.shardGain}碎</span>)}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* 底部主按钮 + 左右固定槽位 */}
-            <div className="grid w-full shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-2">
-              <div className="flex flex-col items-start gap-1 pl-1">
-                <div className="rounded-lg border-2 border-[#3b2a1e] bg-[#fffcf3] px-2 py-0.5 text-[10px] font-black shadow-[2px_2px_0_#3b2a1e]">
-                  <Zap className="mr-0.5 inline h-3 w-3 text-amber-500" /> 手速 {intervalSec.toFixed(2)}s/盒
-                </div>
-                <div className="flex items-center gap-1 rounded-lg border border-[#3b2a1e]/50 bg-[#fffcf3]/95 px-1.5 py-0.5 text-[10px] font-black">
-                  <span className="text-[#5b4332]">空格拆</span>
-                  {SLOT_CHANNELS.map((ch, i) => (
-                    <button key={ch} onClick={() => selectSlot(i)} className={`rounded px-1 text-[10px] font-black ${selectedSlot === i ? 'bg-[#e8503a] text-white' : 'bg-[#f3e5cd] text-[#3b2a1e]'}`}>
-                      {['官', '批', '尾'][i]}
+                    <button
+                      key={r.key}
+                      onClick={() => { liveSfx.click(); setInspectId(r.drop.id); }}
+                      title={r.drop.name}
+                      className="relative aspect-square overflow-hidden rounded-lg bg-black/30 p-0.5 transition hover:scale-110"
+                      style={{ border: `1.5px solid ${border}` }}
+                    >
+                      <img src={itemImageUrl(r.drop.id)} alt="" className="h-full w-full object-contain" loading="lazy" />
+                      <span className="absolute bottom-0 right-0 h-1.5 w-1.5 rounded-full" style={{ background: c.hex }} />
                     </button>
-                  ))}
-                </div>
+                  );
+                })}
               </div>
-
-              <div className="flex flex-col items-center">
-                <button
-                  onClick={handleManualOpen}
-                  disabled={mainDisabled}
-                  className={`sticker-btn-coral relative w-64 overflow-hidden rounded-2xl py-3 text-lg font-black tracking-wide ${questActiveOn('main') ? 'ring-4 ring-[#ffd84d] animate-pulse' : ''}`}
-                  style={{ height: 52 }}
-                >
-                  {mode === 'single' && (
-                    <div ref={barFillRef} className="pointer-events-none absolute inset-y-0 left-0 bg-black/15" style={{ width: '0%' }} />
-                  )}
-                  <span className="relative z-10">
-                    {mainDisabled
-                      ? '现金不足 · 换便宜货源'
-                      : mode === 'single'
-                        ? isFreeSingle
-                          ? `拆免费券盒（剩${freeForCur}）`
-                          : `拆${['官方盒', '批发盒', '尾货盒'][selectedSlot]} · ${unitCost}金`
-                        : mode === 'five'
-                          ? `${['官方', '批发', '尾货'][selectedSlot]}五连！· ${formatNum(bulkTotal)}金`
-                          : `${['官方', '批发', '尾货'][selectedSlot]}端盒！· ${formatNum(bulkTotal)}金`}
-                  </span>
-                </button>
-                <div className="mt-1 rounded-md border border-[#3b2a1e]/40 bg-[#fffcf3]/95 px-2 py-0.5 text-[10px] font-bold text-[#5b4332]">
-                  {chainUnlocked ? '✓ 按住空格连拆此格' : `空格开选中盒 · Lv.${BALANCE.unlockLevels.chain}解锁长按连拆`}
-                </div>
-              </div>
-
-              <div className="flex justify-end pr-1">
-                <div className="w-36 rounded-xl border-2 border-[#3b2a1e]/30 bg-[#fffcf3]/85 px-2 py-1.5 text-center text-[10px] font-bold leading-snug text-[#6b5543]">
-                  每格「退」键可退掉可疑盒换货<br />只收小额手续费
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* 右栏 */}
-        <aside className="flex min-h-0 flex-col gap-1.5 overflow-y-auto px-0.5 pb-1.5 pt-0.5">
-          <OnboardQuestCard
-            gameState={gameState}
-            onboard={onboard}
-            onClaim={handleClaimQuest}
-            onDismiss={() => updateOnboard((d) => ({ ...d, dismissed: true }))}
-            onShowIntro={() => { updateOnboard((d) => ({ ...d, step: 0 })); setIntroOpen(true); }}
-          />
-          {/* 市场热搜 */}
-          <div className="sticker-panel shrink-0 p-2.5">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-black">🔥 市场热搜风向</span>
-              <span className="rounded bg-[#ffd84d] px-1.5 py-0.5 text-[10px] font-black">{hotRemainSec}s 后换风向</span>
-            </div>
-            <div className="mt-2 flex items-center gap-2.5 rounded-xl border-2 border-[#3b2a1e] bg-[#fff3cf] p-2">
-              <img src={boxImgUrl(s.hotSeries)} alt="" className="h-10 w-10 object-contain" />
-              <div>
-                <div className="text-sm font-black">{SERIES_MAP[s.hotSeries].name}系列</div>
-                <div className="text-[10px] font-bold text-[#7c5a1c]">品级返金 +{talentLv(s, 'hotBoost') > 0 ? 20 : 12}% · 小隐藏率提升</div>
-              </div>
-            </div>
-          </div>
-
-          {/* 展柜挂机 */}
-          <div className="sticker-panel shrink-0 p-2.5">
-            <div className="flex items-center justify-between text-xs font-black">
-              <span title="新公仔只补空位、不顶掉已摆好的公仔；换位与锁定都在展柜里">🏪 我的陈列室</span>
-              <span className="text-emerald-700">+{formatNum(gps)} 金/秒</span>
-            </div>
-            <div className="mt-2 space-y-1 text-[11px] font-bold text-[#5c4632]">
-              <div className="flex justify-between"><span>墙上 C 位</span><span>{s.shelfIds.length}/{wallCapacity(s)}</span></div>
-              <div className="flex justify-between"><span>展柜陈列款数</span><span>{s.bigCaseIds.filter((id) => (s.toys[id]?.copies ?? 0) > 0).length} 款</span></div>
-              <div className="flex justify-between"><span>系列套装加成</span><span>{completedSeriesCount(s)}/{SERIES_LIST.length} 套（+{completedSeriesCount(s) * 15}%）</span></div>
-              <div className="flex justify-between"><span>猎奇邪神围观角</span><span>{s.bootShowcaseIds.length}/2</span></div>
-            </div>
-            
-            <button onClick={() => setShowcaseOpen(true)} className="sticker-btn-mint mt-2 w-full rounded-xl py-2 text-xs font-black">整理展柜与上墙</button>
-            <button
-              onClick={() => { commitState({ ...gsRef.current, autoRecycleDup: !(s.autoRecycleDup !== false) }); sfx.click(); }}
-              title="开启时：每款第 1 只公仔留在手里供陈列收藏，多余普通重复款自动折算成回收金与专属碎片（库存只数不虚增）；关闭时：保留所有抽到的普通重复实物只数。图鉴点亮与专属碎片均不受影响。"
-              className={`mt-1.5 flex w-full items-center justify-between rounded-lg border-2 px-2 py-1 text-[10px] font-black transition ${s.autoRecycleDup !== false ? 'border-[#3b2a1e] bg-emerald-100 text-emerald-900' : 'border-[#3b2a1e]/40 bg-[#f4ecdf] text-[#7d6650]'}`}
-            >
-              <span>重复公仔自动回收</span>
-              <span>{s.autoRecycleDup !== false ? '✓ 已开启' : '已关闭（攒实物）'}</span>
-            </button>
-          </div>
-
-          {/* 品质概率速览（紧凑五连胶囊） */}
-          <div className="sticker-panel shrink-0 p-2.5">
-            <div className="flex items-center justify-between text-xs font-black">
-              <span>🎚️ 每盒品相五档</span>
-              <span className="text-[10px] font-bold text-[#8c7259]">{CHANNEL_INFO[s.channel].short}渠道概率</span>
-            </div>
-            <div className="mt-1.5 grid grid-cols-5 gap-1">
-              {QUALITY_LIST.map((q, i) => {
-                const pct = (qWs[i] / qSum) * 100;
-                const shortQ = ['残次', '普通', '良品', '精品', '极品'][i];
-                return (
-                  <div
-                    key={q}
-                    title={`${QUALITY_INFO[q].label}：出现概率 ${pct.toFixed(1)}%，返金倍率 ${Math.round(BALANCE.qCashMult[i] * 100)}%盒价`}
-                    className="rounded-lg border border-[#3b2a1e] px-0.5 py-1 text-center"
-                    style={{ backgroundColor: QUALITY_INFO[q].bg, color: QUALITY_INFO[q].color }}
-                  >
-                    <div className="text-[9px] font-black leading-tight tracking-tighter">{shortQ}</div>
-                    <div className="mt-0.5 text-[10px] font-black leading-tight tabular-nums">{pct.toFixed(0)}%</div>
-                  </div>
-                );
-              })}
-            </div>
-            <p className="mt-1.5 text-[10px] font-bold text-[#5c4632]">残次小回收 · 官方极品返约 {((BALANCE.qCashMult[4] ?? 3.4) * 1.1).toFixed(1)} 倍盒价 · 大隐藏必极品</p>
-          </div>
-
-          {/* 巡展声望（新手前期折叠成一行，避免信息轰炸） */}
-          {s.shopLevel < 5 && s.prestigeCount === 0 ? (
-            <div className="sticker-panel flex shrink-0 items-center justify-between bg-[#f5efff] px-3 py-2">
-              <div className="text-[11px] font-bold text-[#5c4632]">
-                <span className="font-black text-purple-800">⭐ 声望天赋</span> · 升级送星章，不用重开
-              </div>
-              <button onClick={() => setPrestigeOpen(true)} className="sticker-btn rounded-lg px-2 py-1 text-[10px] font-black">去加点</button>
-            </div>
-          ) : (
-          <div className="sticker-panel shrink-0 bg-[#f5efff] p-2.5">
-            <div className="flex items-center justify-between text-xs font-black">
-              <span title="星章来源：店长每升1级+3、集齐一套15款+20、尾货概率掉落。无需重开！">⭐ 声望天赋</span>
-              <span className="text-purple-700">可用星章 {formatNum(s.prestige)}</span>
-            </div>
-            <div className="mt-1 text-[11px] font-bold text-[#5c4632]">天赋已点 {TALENT_NODES.reduce((a, n) => a + talentLv(s, n.id), 0)} / {TALENT_NODES.reduce((a, n) => a + n.maxLv, 0)} 点</div>
-            <div className="mt-1 h-2 overflow-hidden rounded-full bg-white">
-              <div className="h-full bg-purple-500 transition-all" style={{ width: `${Math.min(100, (TALENT_NODES.reduce((a, n) => a + talentLv(s, n.id), 0) / TALENT_NODES.reduce((a, n) => a + n.maxLv, 0)) * 100)}%` }} />
-            </div>
-            <div className="mt-1 text-[10px] font-bold text-[#7c6450]">升级 +4星/级 · 套装集齐 +20星/套 · 尾货掉星章</div>
-            <button onClick={() => setPrestigeOpen(true)} className="sticker-btn-coral mt-2 w-full rounded-xl py-2 text-xs font-black">
-              {TALENT_NODES.some((n) => canBuyTalent(s, n.id)) ? '打开声望天赋树（有点可点！）' : '打开声望天赋树'}
-            </button>
-          </div>
-          )}
-
-          {/* 免费补给 */}
-          <div className="sticker-panel shrink-0 p-2.5">
-            <div className="flex items-center justify-between text-xs font-black">
-              <span className="flex items-center gap-1"><Gift className="h-3.5 w-3.5 text-[#e8503a]" /> 店长应急补给</span>
-              <span className="text-[10px] text-[#8c7259]">每分钟可领</span>
-            </div>
-            <button
-              disabled={supplyRemainSec > 0}
-              onClick={() => {
-                const ns = claimSupply(gsRef.current);
-                if (ns !== gsRef.current) {
-                  commitState(ns);
-                  sfx.upgrade();
-                  emitFx({ type: 'coins', count: 25 });
-                  notify('补给到账！现金 + 免费森林盲盒已入库');
-                }
-              }}
-              className={`mt-2 w-full rounded-xl py-2 text-xs font-black ${supplyRemainSec > 0 ? 'sticker-btn' : 'sticker-btn-mint'}`}
-            >
-              {supplyRemainSec > 0 ? `冷却中（${supplyRemainSec}s）` : '免费领取现金 + 免费盲盒'}
-            </button>
-            <button
-              disabled={s.gold < supplyPackCost(s, curSid)}
-              onClick={() => {
-                const ns = buySupplyPack(gsRef.current, curSid);
-                if (ns) {
-                  commitState(ns);
-                  refreshAllOffers(ns, curSid);
-                  sfx.coin();
-                  emitFx({ type: 'coins', count: 14 });
-                  notify(`加购成功：+3 张「${SERIES_MAP[curSid].name}」免费券与 60 通用碎片已到账`);
-                }
-              }}
-              title="花现金购买补给箱（无冷却，后期现金换培养资源出口）：+3 张当前选中系列免费券 + 60 通用碎片（升星自动补差用）"
-              className={`mt-1.5 w-full rounded-lg py-1.5 text-[11px] font-black ${s.gold >= supplyPackCost(s, curSid) ? 'sticker-btn' : 'sticker-btn'}`}
-            >
-              金币加购：{formatNum(supplyPackCost(s, curSid))}金 → +3券+60通用碎
-            </button>
+            )}
           </div>
         </aside>
-      </main>
+      </div>
 
-      {/* 大隐藏 / 邪神爆款 顶部横幅 */}
-      <AnimatePresence>
-        {banner && (
+      {/* 全屏飞火箭/特效层 */}
+      <div className="pointer-events-none fixed inset-0 z-[100] overflow-hidden">
+        {rockets.map((r) => (
           <motion.div
-            initial={{ opacity: 0, y: -40, x: '-50%', scale: 0.85 }}
-            animate={{ opacity: 1, y: 0, x: '-50%', scale: 1 }}
-            exit={{ opacity: 0, y: -30, x: '-50%' }}
-            className="pointer-events-none fixed left-1/2 top-16 z-[100] rounded-2xl border-2 border-[#3b2a1e] px-7 py-3 text-center text-[#3b2a1e] shadow-[4px_4px_0_#3b2a1e]"
-            style={{ backgroundColor: banner.color }}
+            key={r.id}
+            initial={{ x: 0, y: '105vh', opacity: 1, scale: 1 }}
+            animate={{ x: 120, y: '-15vh', opacity: [1, 1, 0], scale: [1.2, 1.8, 1] }}
+            transition={{ duration: 1.6, ease: 'easeIn' }}
+            className="absolute text-4xl drop-shadow-[0_0_15px_rgba(251,191,36,0.8)]"
+            style={{ left: `${r.left}%` }}
           >
-            <div className="flex items-center justify-center gap-2 text-xl font-black"><Sparkles className="h-5 w-5" /> {banner.title}</div>
-            <div className="mt-0.5 text-xs font-bold">{banner.sub}</div>
+            {r.icon}
           </motion.div>
-        )}
-      </AnimatePresence>
+        ))}
+      </div>
 
-      {/* 轻提示 */}
+      {/* 弹窗层 */}
       <AnimatePresence>
-        {toast && (
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0 }}
-            className="fixed bottom-4 left-1/2 z-[110] -translate-x-1/2 rounded-xl border-2 border-[#3b2a1e] bg-[#3b2a1e] px-4 py-2 text-xs font-bold text-[#fffcf3] shadow-lg"
-          >
-            {toast}
-          </motion.div>
+        {dexOpen && (
+          <DexModal
+            key="dex"
+            state={state}
+            initialMode={dexOpen}
+            suspended={inspectId !== null}
+            onClose={() => setDexOpen(null)}
+            onInspect={(id) => setInspectId(id)}
+          />
         )}
-      </AnimatePresence>
-
-      {/* 离线收益弹窗 */}
-      <AnimatePresence>
-        {offlineReport && (
-          <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/50 p-4">
-            <motion.div initial={{ scale: 0.85, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="sticker-panel max-w-sm p-5 text-center">
-              <div className="text-lg font-black">欢迎回店！离线收益到账</div>
-              <p className="mt-2 text-xs font-bold text-[#5c4632]">
-                离开 {Math.floor(offlineReport.seconds / 60)} 分钟（展柜租金养自动机，本金分文不动）：
-              </p>
-              <div className="mt-3 rounded-xl bg-[#fff3cf] p-3 text-sm font-black text-emerald-700">现金净收益 {offlineReport.goldTotal >= 0 ? '+' : ''}{formatNum(offlineReport.goldTotal)} 金</div>
-              <div className="mt-1 text-xs font-bold text-[#5c4632]">自动机拆盒 {offlineReport.boxesOpened} 个 · 大隐藏 {offlineReport.seCount} 只</div>
-              <button onClick={() => setOfflineReport(null)} className="sticker-btn-coral mt-4 w-full rounded-xl py-2.5 text-sm font-black">收下收益</button>
-            </motion.div>
+        {showcaseOpen && (
+          <ShowcaseModal
+            key="showcase"
+            state={state}
+            onClose={() => setShowcaseOpen(false)}
+            onInspect={(id) => setInspectId(id)}
+            onBuyDecor={handleBuyDecor}
+          />
+        )}
+        {reveal && (
+          <RevealOverlay
+            key="reveal"
+            payload={reveal}
+            suspended={inspectId !== null || dexOpen !== null}
+            onClose={() => { liveSfx.click(); setReveal(null); }}
+            onInspect={(id) => setInspectId(id)}
+          />
+        )}
+        {inspectId && (
+          <InspectModal
+            key={`inspect-${inspectId}`}
+            itemId={inspectId}
+            state={state}
+            onClose={() => setInspectId(null)}
+          />
+        )}
+        {confirmReset && (
+          <div className="fixed inset-0 z-[170] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+            <div className="w-80 rounded-3xl border border-white/15 bg-[#1b1533] p-6 text-center shadow-2xl">
+              <h3 className="text-lg font-black text-white">确定重新开一个新档吗？</h3>
+              <p className="mt-2 text-xs text-white/60">现有的金币、图鉴、升星和装修进度都会清空重来（无法恢复）。</p>
+              <div className="mt-5 flex items-center justify-center gap-3">
+                <button onClick={() => setConfirmReset(false)} className="rounded-xl bg-white/10 px-4 py-2 text-xs font-black text-white hover:bg-white/20">再想想</button>
+                <button
+                  onClick={() => {
+                    localStorage.removeItem(SAVE_KEY);
+                    sRef.current = createInitialState();
+                    liveSfx.setMuted(!sRef.current.settings.soundOn);
+                    setReveal(null); setInspectId(null); setDexOpen(null); setShowcaseOpen(false);
+                    setRecentDrops([]);
+                    commit();
+                    setConfirmReset(false);
+                  }}
+                  className="rounded-xl bg-rose-500 px-4 py-2 text-xs font-black text-white hover:bg-rose-400"
+                >
+                  重开新档
+                </button>
+              </div>
+            </div>
           </div>
         )}
       </AnimatePresence>
-
-      {/* 各类功能弹窗 */}
-      {ceremony && (
-        <CeremonyModal
-          sid={ceremony.sid}
-          mode={ceremony.mode}
-          channel={ceremony.channel}
-          initialResults={ceremony.initialResults}
-          initialState={ceremony.initialState}
-          onStateChange={(ns) => commitState(ns)}
-          onClose={() => {
-            setCeremony(null);
-            refreshAllOffers(gsRef.current, activeSeries);
-          }}
-        />
-      )}
-
-      {decorOpen && (
-        <DecorModal
-          gameState={gameState}
-          onChange={(ns) => commitState(ns)}
-          onClose={() => setDecorOpen(false)}
-          onNotify={notify}
-        />
-      )}
-
-      {binderOpen && (
-        <BinderModal
-          gameState={gameState}
-          onChange={(ns) => commitState(ns)}
-          onClose={() => setBinderOpen(false)}
-          onInspect={(id) => setInspectToyId(id)}
-          onNotify={notify}
-        />
-      )}
-
-      {showcaseOpen && (
-        <ShowcaseModal
-          gameState={gameState}
-          onChange={(ns) => commitState(ns)}
-          onClose={() => setShowcaseOpen(false)}
-          onInspect={(id) => setInspectToyId(id)}
-          onNotify={notify}
-        />
-      )}
-
-      {prestigeOpen && (
-        <PrestigeModal
-          gameState={gameState}
-          onChange={(ns) => {
-            const wasPrestige = ns.prestigeCount !== gsRef.current.prestigeCount;
-            commitState(ns);
-            if (wasPrestige) {
-              setActiveSeries('forest');
-              refreshAllOffers(ns, 'forest');
-              emitFx({ type: 'confetti', count: 160 });
-              showBanner('挑战周目开启！', '图鉴、满星升星与碎片全部保留；重开后靠升级和收集继续拿星章', '#e9d5ff');
-            }
-          }}
-          onClose={() => setPrestigeOpen(false)}
-          onNotify={notify}
-        />
-      )}
-
-
-      <AnimatePresence>
-        {specialReveal && (
-          <SpecialRevealModal
-            data={specialReveal}
-            suspended={!!inspectToyId}
-            onClose={closeSpecialReveal}
-            onInspect={(id) => setInspectToyId(id)}
-            onPutBootOnShelf={(bootId) => commitState(toggleBootShowcase(gsRef.current, bootId))}
-            onNotify={notify}
-          />
-        )}
-      </AnimatePresence>
-
-      {inspectToyId && (
-        <FigureShowcaseModal
-          toyId={inspectToyId}
-          gameState={gameState}
-          onChange={(ns) => commitState(ns)}
-          onClose={() => setInspectToyId(null)}
-          onNotify={notify}
-        />
-      )}
     </div>
   );
 }
 
-export default App;
+function evComboGlow(streak: number): boolean {
+  return streak >= 2;
+}
