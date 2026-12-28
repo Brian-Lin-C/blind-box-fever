@@ -98,13 +98,9 @@ export function slotCount(_s: IncState): number { return 12; } // 展柜展示�
 
 // ================= 展柜收租 =================
 export function itemShelfUnitRate(s: IncState, id: string, q: number): number {
-  let baseP = 120;
+  // 租金基数统一跟货盘袋价走：常规款用所属系列袋价，名场面/怪款用当前货盘袋价（杜绝 weird_1 豪车等旧基数导致的租金爆炸）
   const toy = TOY_MAP[id];
-  if (toy) baseP = INC_SERIES_MAP[toy.series].packPrice;
-  else if (MEME_MAP_INC[id]) {
-    const m = MEME_MAP_INC[id];
-    baseP = m.group === 0 ? 160 : m.group === 1 ? 130 : m.group === 2 ? 80 : id === 'weird_1' ? 9000 : 300;
-  }
+  const baseP = toy ? INC_SERIES_MAP[toy.series].packPrice : INC_SERIES_MAP[s.seriesId].packPrice;
   const r = toy ? toy.rarity : 'M';
   return baseP * (SHELF_UNIT[r] ?? 0.03) * (Q_SHELF_MULT[Math.max(0, Math.min(4, q))] || 1);
 }
@@ -507,18 +503,6 @@ export function autoPairOnce(s: IncState, combo = 0): PairResult | null {
   return pairSlots(s, found[0], found[1], combo);
 }
 
-/** 一键帮碰：把当前桌面上所有同色对子一次性全碰掉（手动解压按钮） */
-export function pairAllOnBoard(s: IncState): PairResult[] {
-  const results: PairResult[] = [];
-  for (let guard = 0; guard < 20; guard++) {
-    const found = findPairOnBoard(s);
-    if (!found) break;
-    const r = pairSlots(s, found[0], found[1], s.currentOrder?.pairs ?? 0);
-    if (!r.ok) break;
-    results.push(r);
-  }
-  return results;
-}
 
 // ================= 经营目标链（兼做新手引导） =================
 export interface MilestoneDef { id: string; title: string; reward: number; check: (s: IncState) => boolean; progress?: (s: IncState) => string }

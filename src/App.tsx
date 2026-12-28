@@ -5,7 +5,7 @@ import { TOY_MAP } from './game/data';
 import { DECOR_MAP } from './game/decor';
 import { INC_SERIES, INC_SERIES_MAP, INC_COLORS, incImgUrl, incBoxUrl, machineImg, fmtCN } from './inc/data';
 import {
-  createIncState, loadIncState, saveIncState, spawnBag, pairSlots, autoPairOnce, findPairOnBoard, pairAllOnBoard,
+  createIncState, loadIncState, saveIncState, spawnBag, pairSlots, autoPairOnce, findPairOnBoard,
   buyUpgrade, upgradeQuote, UPGRADE_DEFS, UPGRADE_MAX_LV, levelOf, unlockSeries, canUnlockSeries, branchCost, buyBranch,
   applyOffline, checkMilestones, ensureCurrentOrder, tryFinishOrder, orderEstimatedTotal,
   autoRate, pairerInterval, profitMult, totalIncomePerSec, shelfIncomePerSec, getShelfSlots,
@@ -63,7 +63,7 @@ export function App() {
   const [armSwing, setArmSwing] = useState(0);
   const [recentOut, setRecentOut] = useState<string[]>([]);
   const [displayCash, setDisplayCash] = useState(state.cash);
-  const [quickCdUntil, setQuickCdUntil] = useState(0);
+  const [pairHintUntil, setPairHintUntil] = useState(0);
   const [, forceTick] = useState(0);
 
   const modalOpenRef = useRef(false);
@@ -417,24 +417,17 @@ export function App() {
     else if (curOrder.queue > 0 && boardCount === 0) guideText = `👉 第 1 步：点下方红色大按钮【拆盲袋】，把 ${curOrder.customerName} 买的盲袋拆到桌上！`;
     else if (curOrder.queue > 0 && hasPairOnBoard) guideText = `👉 桌上有【相同衬卡底色】的两只公仔！把它们拖到一起碰掉（或点第一只再点另一只）！`;
     else if (curOrder.queue > 0) guideText = `继续点【拆盲袋】！拆中客人的许愿色（${INC_COLORS[curOrder.wishColor].name}）会额外加拆 1 袋～`;
-    else if (hasPairOnBoard) guideText = '最后一步：把桌上剩下的同色对子碰掉，就能结单发货领报酬啦！';
+    else if (hasPairOnBoard) guideText = '本单袋拆完啦！把桌上同底色的两只拖一起碰掉就能结单（买「配对机械手」以后自动碰）！';
   }
 
-  const quickCdLeft = Math.max(0, (quickCdUntil - Date.now()) / 1000);
+  const hintFlashing = Date.now() < pairHintUntil;
 
-  const doQuickPairAll = () => {
-    if (Date.now() < quickCdUntil) return;
-    const s = sRef.current;
-    const results = pairAllOnBoard(s);
-    if (results.length === 0) {
-      pushFloat('桌上暂时没有同底色对子', '#7d6b58', 50, 40);
-      return;
-    }
-    setQuickCdUntil(Date.now() + 2200);
-    results.forEach((r, i) => playPairSuccess(r, false, i * 90));
-    setSelectedSlot(null);
-    checkMilestonesSafe(s);
-    commit();
+  // 仅做提示闪烁，不替玩家配对（保护机械手技能价值！）
+  const flashPairableHint = () => {
+    if (!hasPairOnBoard) return;
+    setPairHintUntil(Date.now() + 1800);
+    liveSfx.click();
+    pushFloat('👉 把相同衬卡底色的两只碰一起！', '#1f7a52', 50, 28, true);
   };
 
   const bgUrl = `${import.meta.env.BASE_URL}art/misc/toy_shop_scene.webp`;
@@ -700,12 +693,25 @@ export function App() {
 
               <motion.div
                 key={armSwing}
+                onClick={() => {
+                  const q = upgradeQuote(sRef.current, 'pairer', 1);
+                  if (!q.maxed && sRef.current.cash >= q.cost) {
+                    if (buyUpgrade(sRef.current, 'pairer', 1)) {
+                      liveSfx.upgrade();
+                      saveIncState(sRef.current);
+                      commit();
+                    }
+                  } else if (sRef.current.pairerLv === 0) {
+                    pushFloat('先结一单攒钱买机械手吧（¥150）', '#e8503a', 50, 40);
+                  }
+                }}
                 animate={armSwing > 0 ? { rotate: [0, -8, 6, -3, 0], scale: [1, 1.05, 1] } : {}}
                 transition={{ duration: 0.4 }}
-                className={`sticker-card w-full rounded-2xl p-2 text-center ${s.pairerLv === 0 ? 'opacity-75' : 'bg-[#fff6da]'}`}
+                title={s.pairerLv === 0 ? '点击花 ¥150 解锁配对机械手（自动帮你碰对子）' : '点击升级机械手配对速度'}
+                className={`sticker-card relative w-full cursor-pointer rounded-2xl p-2 text-center transition hover:-translate-y-0.5 ${s.pairerLv === 0 ? 'bg-[#fff6da]' : 'bg-[#fff6da]'}`}
               >
                 <div className="text-[11px] font-black">🦾 配对机械手</div>
-                <div className="mx-auto my-1 flex h-16 w-16 items-center justify-center rounded-xl border-2 border-[#3b2a1e]" style={{ background: s.pairerLv > 0 ? '#ffe48a' : '#e5dccb' }}>
+                <div className="relative mx-auto my-1 flex h-14 w-14 items-center justify-center rounded-xl border-2 border-[#3b2a1e]" style={{ background: s.pairerLv > 0 ? '#ffe48a' : '#f5ead5' }}>
                   <svg viewBox="0 0 64 64" className="h-12 w-12">
                     <rect x="8" y="48" width="24" height="10" rx="3" fill="#3b2a1e" />
                     <rect x="14" y="38" width="12" height="12" rx="2" fill={s.pairerLv > 0 ? '#e8503a' : '#9b8e7e'} stroke="#3b2a1e" strokeWidth="2" />
@@ -715,8 +721,9 @@ export function App() {
                   </svg>
                 </div>
                 <div className="text-[10px] font-black text-[#7d6b58]">
-                  {s.pairerLv === 0 ? '未解锁（左栏开启）' : `Lv.${s.pairerLv} · 每 ${pairerInterval(s).toFixed(2)}s 碰一对`}
+                  {s.pairerLv === 0 ? '点我解锁自动碰对' : `Lv.${s.pairerLv} · 每 ${pairerInterval(s).toFixed(2)}s 碰一对`}
                 </div>
+                {s.pairerLv === 0 && <span className="sticker-tag mt-1 inline-block rounded-md bg-[#ffd84d] px-2 py-0.5 text-[10px] font-black">¥150 解锁</span>}
               </motion.div>
             </div>
 
@@ -747,7 +754,7 @@ export function App() {
                       key={slotIdx}
                       data-slot={slotIdx}
                       className={`relative flex min-h-0 flex-col items-center justify-center overflow-hidden rounded-2xl p-1 transition ${
-                        hoverSameColor ? 'ring-4 ring-[#2cb67d]' : hoverWrongColor ? 'bg-[#ffd6ce] ring-2 ring-[#e8503a]' : hoverEmptySlot ? 'bg-[#d8f3ff] ring-2 ring-[#38bdf8]' : isSelected ? 'bg-[#ffe48a] ring-4 ring-[#e8503a]' : isSelectedPartner || hintPairGlow ? 'ring-2 ring-[#2cb67d]' : 'wood-slot-empty'
+                        hoverSameColor ? 'ring-4 ring-[#2cb67d]' : hoverWrongColor ? 'bg-[#ffd6ce] ring-2 ring-[#e8503a]' : hoverEmptySlot ? 'bg-[#d8f3ff] ring-2 ring-[#38bdf8]' : isSelected ? 'bg-[#ffe48a] ring-4 ring-[#e8503a]' : hintFlashing && pairableSlots.has(slotIdx) ? 'ring-4 ring-[#e8503a] bg-[#ffe9b8]' : isSelectedPartner || hintPairGlow ? 'ring-2 ring-[#2cb67d]' : 'wood-slot-empty'
                       }`}
                       style={b && hoverSameColor ? { background: INC_COLORS[b.color].bg } : undefined}
                     >
@@ -861,14 +868,9 @@ export function App() {
               {/* 木桌下沿工具条 */}
               <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-[#6b5135]">
                 <span>桌上 {boardCount}/12 只 · {curOrder ? `本单剩 ${curOrder.queue} 袋` : '正在换顾客'} · 拖不动也能点两只</span>
-                <button
-                  onClick={doQuickPairAll}
-                  disabled={boardCount === 0 || quickCdLeft > 0}
-                  className={`rounded-lg px-3 py-1 text-xs font-black ${boardCount > 0 && quickCdLeft <= 0 ? 'sticker-btn-cream' : 'sticker-btn'}`}
-                  title="一键把桌上所有相同衬卡底色的对子全部碰掉（小歇 2 秒）"
-                >
-                  {quickCdLeft > 0 ? `⚡ 帮我碰（${quickCdLeft.toFixed(1)}s）` : '⚡ 一键帮碰同色'}
-                </button>
+                <span className="rounded-lg border border-[#d8c7ad] bg-[#fffaf0] px-2 py-0.5 text-[10px] font-black text-[#7d6b58]">
+                  {hasPairOnBoard ? '桌上有对子可碰 · 拖一起或点两只' : s.pairerLv > 0 ? '🦾 机械手值守中' : '手动拖同色配对'}
+                </span>
               </div>
             </div>
           </div>
@@ -895,22 +897,14 @@ export function App() {
             ) : curOrder ? (
               <button
                 data-main-action="finish"
-                onClick={() => {
-                  if (hasPairOnBoard) {
-                    const r = autoPairOnce(sRef.current, comboRef.current);
-                    if (r) { playPairSuccess(r, false); checkMilestonesSafe(sRef.current); commit(); }
-                  } else {
-                    const sum = tryFinishOrder(sRef.current, Date.now() + 1000);
-                    if (sum) { liveSfx.se(); showBanner(`🎉 ${sum.customerName} 满意收货！+¥${fmtCN(sum.total)}`, 'green'); commit(); }
-                  }
-                }}
-                className="sticker-btn-mint w-full shrink-0 rounded-2xl px-6 py-2.5 text-center"
+                onClick={flashPairableHint}
+                className={`w-full shrink-0 rounded-2xl px-6 py-2.5 text-center ${hasPairOnBoard ? 'sticker-btn-cream' : 'sticker-btn-mint'}`}
               >
-                <div className="text-xl font-black tracking-wide">
-                  {hasPairOnBoard ? '🤝 本单袋已拆完！点我碰掉剩余对子' : '🎁 正在给客人打包发货…'}
+                <div className="text-lg font-black tracking-wide">
+                  {hasPairOnBoard ? '🖐 本单袋已拆完！去把桌上同色拖一起碰掉' : '🎁 正在给客人打包发货…'}
                 </div>
-                <div className="text-[11px] font-bold text-[#e6fff3]">
-                  {hasPairOnBoard ? '也可以直接拖动桌上同色公仔配对，碰完立刻结单！' : '结单报酬马上到账，下一位顾客马上入座！'}
+                <div className={`text-[11px] font-bold ${hasPairOnBoard ? 'text-[#6b4a1b]' : 'text-[#e6fff3]'}`}>
+                  {hasPairOnBoard ? '（点我高亮对子位置）拖一起或点两只配对 · 买「配对机械手」可自动碰' : '结单报酬马上到账，下一位顾客马上入座！'}
                 </div>
               </button>
             ) : (
@@ -1128,7 +1122,7 @@ export function App() {
                 <button onClick={() => setShowRoute(false)} className="sticker-btn h-8 w-8 rounded-lg">×</button>
               </div>
               <p className="mt-3">1️⃣ <b>顾客排单</b>：每位客人买一组盲袋套餐（如拍 1 拆 8），并<b>许愿一种衬卡色</b>。小票上随时看得到他还剩几袋没拆、后面还有谁在排队。</p>
-              <p className="mt-2">2️⃣ <b>衬卡底色就是配对色</b>：公仔下面垫着一张彩色内衬卡纸（整张卡片底色就是它！）。把<b>底色相同</b>的两只拖一起（或点两只、点「一键帮碰」）碰掉！</p>
+              <p className="mt-2">2️⃣ <b>衬卡底色就是配对色</b>：公仔下面垫着一张彩色内衬卡纸（整张卡片底色就是它！）。把<b>底色相同</b>的两只拖一起（或点第一只再点同色那只）碰掉！</p>
               <p className="mt-2">3️⃣ <b>加拆小惊喜</b>：拆中客人许愿色 <b>+1 袋</b>；桌面全部碰空「清台」<b>+3 袋</b>（每单加袋有上限，不会没完没了）。</p>
               <p className="mt-2">4️⃣ <b>结单换人拿钱</b>：这单盲袋全拆完、桌上也没对可碰时，剩下的散货连同包裹一起寄给客人，<b>底金 + 配对提成 + 小费一次性到账</b>，自动换下一位客人！</p>
               <p className="mt-2">5️⃣ <b>放置增量</b>：买「配对机械手」自动碰对，买「自动拆袋机」自动拆袋，升级「套餐拉客」接更大套餐，展柜宝贝还帮你每秒收租！</p>
