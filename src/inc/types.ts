@@ -118,6 +118,7 @@ export interface IncState {
   nextUid: number;
   lastSavedAt: number;
   stats: { seCount: number; spCount: number; memeCount: number; star5Count: number };
+  tutorialDone: boolean; // 新手引导是否已完成
   settings: { soundOn: boolean; showHiddenModal: boolean };
 }
 

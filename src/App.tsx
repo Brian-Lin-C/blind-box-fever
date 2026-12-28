@@ -11,11 +11,12 @@ import {
   autoRate, pairerInterval, totalIncomePerSec, shelfIncomePerSec, getShelfSlots,
   INC_MILESTONES, branchMult, BOARD_SLOTS, INC_SAVE_KEY, canPairItems, BOARD_LINES, orderShowcaseBonus,
   autoBagsPerAction, mechanicalActionsPerTurn, armSmartStep, isUpgradeUnlocked, UPGRADE_UNLOCK_MANAGER_LV,
-  upgradeEffectInfo, checkManagerPromotions, managerMult, tickQueueHeat, managerProgressToNext, upgradeCountForNextManagerLevel,
+  upgradeEffectInfo, checkManagerPromotions, makeOrderFromPreview, managerMult, tickQueueHeat, managerProgressToNext, upgradeCountForNextManagerLevel,
 } from './inc/engine';
 import type { IncState, SpawnResult, UpgradeKey, PairResult } from './inc/types';
 import { liveSfx } from './live/sfx';
 import { DexModal } from './live/components/DexModal';
+import { TutorialGuide, type GuideStepView } from './components/TutorialGuide';
 import { InspectModal } from './live/components/InspectModal';
 import { ShowcaseModal } from './live/components/ShowcaseModal';
 import { RevealOverlay, type RevealPayload } from './live/components/RevealOverlay';
@@ -77,7 +78,6 @@ export function App() {
   const [bellFx, setBellFx] = useState<{ tick: number; showRing: boolean }>({ tick: 0, showRing: false });
   const [flyRare, setFlyRare] = useState<{ id: number; itemId: string; rarity: string }[]>([]);
   const [upFlash, setUpFlash] = useState<{ key: string; id: number } | null>(null);
-
   const pushDanmaku = useCallback((text: string, gold = false) => {
     const id = Date.now() + Math.random();
     setDanmaku((prev) => [...prev.slice(-3), { id, text, gold }]);
@@ -86,7 +86,37 @@ export function App() {
   const triggerBellRing = useCallback((showRing = true) => {
     setBellFx((prev) => ({ tick: prev.tick + 1, showRing }));
   }, []);
-  const [, forceTick] = useState(0);
+
+  const [tutorialStep, setTutorialStep] = useState<number>(() => (state.tutorialDone ? 99 : 0));
+  const [branchOpen, setBranchOpen] = useState(false);
+  const tutBaseRef = useRef({ pairCount: 0, ordersDone: 0 });
+
+  const startTutorial = useCallback(() => {
+    const s = sRef.current;
+    // 给玩家一个干净的第 1 单练习场（保留图鉴/永久升级等收藏，只重置当前订单与桌面，保底现金够体验买机械手）
+    const prev = { name: '草莓奶冻', avatar: '🍓', tierIdx: 1, seriesId: 'forest' as const, heat: 1 };
+    s.currentOrder = makeOrderFromPreview(s, prev, 0);
+    s.board = Array(12).fill(null);
+    s.showcase = [];
+    s.lastOrderSummary = null;
+    s.orderCooldownUntil = 0;
+    s.seriesId = 'forest';
+    s.preferSeriesId = 'all';
+    if (s.cash < 300) s.cash = 300;
+    s.tutorialDone = false;
+    tutBaseRef.current = { pairCount: s.pairCount, ordersDone: s.ordersDone };
+    setDexOpen(null); setShopOpen(false); setDecorOpen(false); setSettingsOpen(false); setInspectId(null); setShowRoute(false); setBranchOpen(false);
+    setTutorialStep(0);
+    saveIncState(s);
+    commit();
+  }, [commit]);
+
+  const finishTutorial = useCallback(() => {
+    sRef.current.tutorialDone = true;
+    saveIncState(sRef.current);
+    setTutorialStep(99);
+    commit();
+  }, [commit]);
 
   const modalOpenRef = useRef(false);
   modalOpenRef.current = dexOpen !== null || shopOpen || decorOpen || settingsOpen || inspectId !== null || reveal !== null || offlineReport !== null || showRoute;
@@ -283,6 +313,36 @@ export function App() {
     commit();
     return res.placed;
   }, [commit, handleSpawnVisual]);
+
+  // 引导进度自动推进（按玩家真实操作状态驱动，绝不卡死）
+  useEffect(() => {
+    const s = state;
+    if (s.tutorialDone) return;
+    if (tutorialStep === 0) {
+      if (s.currentOrder && s.currentOrder.opened >= 3) {
+        tutBaseRef.current.pairCount = s.pairCount;
+        setTutorialStep(1);
+      }
+    } else if (tutorialStep === 1) {
+      if (s.pairCount > tutBaseRef.current.pairCount) {
+        tutBaseRef.current.ordersDone = s.ordersDone;
+        setTutorialStep(2);
+      }
+    } else if (tutorialStep === 3) {
+      if (s.ordersDone > tutBaseRef.current.ordersDone) {
+        if (s.cash < 220) s.cash = 220;
+        liveSfx.se();
+        showBanner('🎉 第一桶金到手！升级工坊开张啦～', 'green');
+        setTutorialStep(4);
+        commit();
+      }
+    } else if (tutorialStep === 4) {
+      if (s.pairerLv >= 1) setTutorialStep(5);
+    }
+  }, [state, tutorialStep, commit, showBanner]);
+
+  const [, forceTick] = useState(0);
+
 
   // 自动挂机主循环
   useEffect(() => {
@@ -544,6 +604,8 @@ export function App() {
   const bMult = branchMult(s);
   const bCost = branchCost(s.branches);
   const curSeries = INC_SERIES_MAP[s.seriesId];
+  const showLeft = s.tutorialDone || tutorialStep >= 4;
+  const showRight = s.tutorialDone;
   const nextLocked = INC_SERIES.find((x) => !s.unlocked.includes(x.id));
   const nextMilestone = INC_MILESTONES.find((m) => !s.milestonesClaimed.includes(m.id));
   const normalDexCount = Object.keys(s.toys).filter((id) => TOY_MAP[id] && s.toys[id].copies > 0).length;
@@ -592,16 +654,6 @@ export function App() {
     if (listenEmptyColor.size >= 3) break;
   }
 
-  // 新手动态引导文案（前 5 单智能提示当前该做什么）
-  let guideText = '';
-  if (s.ordersDone < 5) {
-    if (!curOrder) guideText = '📦 太棒啦！刚才那一单已经打包寄走，马上迎接下一位顾客～';
-    else if (curOrder.queue > 0 && boardCount === 0) guideText = `👉 第 1 步：点下方红色大按钮【拆盲袋】，把 ${curOrder.customerName} 买的盲袋拆到桌上！`;
-    else if (curOrder.queue > 0 && hasPairOnBoard) guideText = `👉 有【同底色】对子！碰掉一对就会【加拆 1 袋】新盲袋进待拆队列，接着拆接着碰！`;
-    else if (curOrder.queue > 0) guideText = `继续点【拆盲袋】上桌！记住：碰一对就加拆 1 袋，拆中许愿色（${INC_COLORS[curOrder.wishColor].name}）也加拆 1 袋！`;
-    else if (hasPairOnBoard) guideText = '待拆袋暂时清空！继续碰桌上同底色对子（额度没用完还会送新袋来拆），碰光对子就发货！';
-  }
-
   const hintFlashing = Date.now() < pairHintUntil;
 
   // 仅做提示闪烁，不替玩家配对（保护机械手技能价值！）
@@ -641,7 +693,7 @@ export function App() {
               <h1 className="text-xl font-black tracking-tight">盲盒上头中</h1>
               <span className="sticker-tag rounded-md bg-[#2cb67d] px-2 py-0.5 text-[10px] font-black text-white">直播对对碰 · 放置排单</span>
             </div>
-            <div className="text-[11px] font-bold text-[#7d6b58]">🏪 {s.branches === 0 ? '小工作室总店' : `已开 ${s.branches} 家连锁分店`} · 全场收益 ×{bMult} · 已完成 {s.ordersDone} 单</div>
+            <div className="text-[11px] font-bold text-[#7d6b58]">{s.branches > 0 ? `已开 ${s.branches} 家分店 · ` : ''}主播 Lv.{s.managerLevel} · 直播间对对碰</div>
           </div>
         </div>
 
@@ -650,20 +702,27 @@ export function App() {
             <div className="text-[10px] font-black text-[#6b4a1b]">我的小金库</div>
             <div className="tabular text-2xl font-black leading-tight">¥{fmtCN(displayCash)}</div>
           </div>
-          <div className="sticker-tag rounded-2xl bg-[#bfead7] px-4 py-2 text-center" title="含展柜每秒租金 + 自动拆袋挂机收入估算">
-            <div className="text-[10px] font-black text-[#1d5c43]">{s.autoLv > 0 ? '挂机每秒进账' : '展柜每秒收租'}</div>
-            <div className="tabular text-xl font-black">+{fmtCN(totalPS)}<span className="text-xs">/秒</span></div>
-          </div>
+          {totalPS > 0.05 && (
+            <div className="sticker-tag rounded-2xl bg-[#bfead7] px-4 py-2 text-center" title="每秒挂机进账（含展柜租金与机器接单估算）">
+              <div className="text-[10px] font-black text-[#1d5c43]">{s.autoLv > 0 ? '挂机每秒进账' : '展柜每秒收租'}</div>
+              <div className="tabular text-xl font-black">+{fmtCN(totalPS)}<span className="text-xs">/秒</span></div>
+            </div>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <button onClick={() => { setDexOpen('normal'); setSelectedSlot(null); }} className="sticker-btn flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-black">
-            <BookOpen className="h-3.5 w-3.5" /> 图鉴 <span className="text-[#8c7a63]">{normalDexCount + memeDexCount}/114</span>
-          </button>
-          <button onClick={() => setShopOpen(true)} className="sticker-btn flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-black">
-            <Store className="h-3.5 w-3.5" /> 货盘 <span className="text-[#8c7a63]">{s.unlocked.length}/6</span>
-          </button>
-          <button onClick={() => setDecorOpen(true)} className="sticker-btn rounded-xl px-3 py-2 text-xs font-black">🖼 装修</button>
+          {s.tutorialDone && (
+            <>
+              <button onClick={() => { setDexOpen('normal'); setSelectedSlot(null); }} className="sticker-btn flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-black">
+                <BookOpen className="h-3.5 w-3.5" /> 图鉴 <span className="text-[#8c7a63]">{normalDexCount + memeDexCount}/114</span>
+              </button>
+              <button onClick={() => setShopOpen(true)} className="sticker-btn flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-black">
+                <Store className="h-3.5 w-3.5" /> 货盘 <span className="text-[#8c7a63]">{s.unlocked.length}/6</span>
+              </button>
+              <button onClick={() => setDecorOpen(true)} className="sticker-btn rounded-xl px-3 py-2 text-xs font-black">🖼 装修</button>
+            </>
+          )}
+          <button onClick={startTutorial} className="sticker-btn-cream rounded-xl px-2.5 py-2 text-xs font-black" title="打开 / 重看新手引导">? 引导</button>
           <button onClick={() => setSettingsOpen(true)} className="sticker-btn flex h-9 w-9 items-center justify-center rounded-xl"><Settings className="h-4 w-4" /></button>
         </div>
       </header>
@@ -671,48 +730,29 @@ export function App() {
       {/* 三栏主体 */}
       <div className="relative z-10 flex min-h-0 flex-1 flex-col gap-3 overflow-hidden p-3 lg:flex-row">
 
-        {/* 左栏：升级工坊（顶部固定主播晋升卡 + 质变升级卡） */}
-        <aside className="sticker-panel flex w-full flex-col overflow-hidden rounded-3xl lg:w-[332px]">
-          <div className="flex items-center justify-between border-b-2 border-[#3b2a1e] bg-[#fff4cc] px-4 py-2.5">
-            <h2 className="flex items-center gap-1.5 text-sm font-black"><Sparkles className="h-4 w-4 text-[#e8503a]" /> 升级工坊</h2>
-            <div className="flex items-center gap-1 rounded-xl border-2 border-[#3b2a1e] bg-white p-0.5">
+        <aside className={`sticker-panel flex w-full flex-col overflow-hidden rounded-3xl lg:w-[324px] ${showLeft ? '' : 'hidden'}`}>
+          <div className="flex items-center justify-between border-b-2 border-[#3b2a1e] bg-[#fff4cc] px-3.5 py-2">
+            <h2 className="flex items-center gap-1.5 text-xs font-black"><Sparkles className="h-3.5 w-3.5 text-[#e8503a]" /> 升级工坊</h2>
+            <div className="flex items-center gap-0.5 rounded-lg border-2 border-[#3b2a1e] bg-white p-0.5">
               {([1, 10, 'max'] as const).map((m) => (
-                <button key={String(m)} onClick={() => setBuyMode(m)} className={`rounded-lg px-2 py-0.5 text-[11px] font-black transition ${buyMode === m ? 'bg-[#e8503a] text-white' : 'text-[#7d6b58] hover:bg-[#f5ead5]'}`}>
+                <button key={String(m)} onClick={() => setBuyMode(m)} className={`rounded px-1.5 py-0.5 text-[10px] font-black transition ${buyMode === m ? 'bg-[#e8503a] text-white' : 'text-[#7d6b58]'}`}>
                   {m === 'max' ? 'MAX' : `×${m}`}
                 </button>
               ))}
             </div>
           </div>
-
-          {/* 主播等级晋升卡 */}
-          <div className="border-b-2 border-[#3b2a1e] bg-[#ffeef5] px-3 py-2.5">
-            <div className="flex items-center justify-between text-xs font-black">
-              <span>主播等级 Lv.{s.managerLevel}</span>
-              <span className="rounded bg-[#e8503a] px-1.5 py-0.5 text-[10px] text-white">全场收益 +{Math.round((managerMult(s) - 1) * 100)}%</span>
+          {/* 紧凑主播晋升进度（不占两大块文字） */}
+          <div className="border-b-2 border-[#3b2a1e] bg-[#ffeef5] px-3 py-2">
+            <div className="flex items-center justify-between text-[11px] font-black">
+              <span>主播 Lv.{s.managerLevel} <span className="text-[#e8503a]">(全场+{Math.round((managerMult(s) - 1) * 100)}%)</span></span>
+              <span className="text-[10px] text-[#7d1d4d]">{s.managerLevel >= 15 ? '已满级' : `再买 ${managerProgressToNext(s).need - managerProgressToNext(s).cur} 级晋升`}</span>
             </div>
-            {(() => {
-              const mp = managerProgressToNext(s);
-              const pct = Math.min(100, Math.max(0, (mp.cur / Math.max(1, mp.need)) * 100));
-              const nextLv = s.managerLevel + 1;
-              const nextUnlocks = UPGRADE_DEFS.filter((u) => UPGRADE_UNLOCK_MANAGER_LV[u.key] === nextLv).map((u) => u.name);
-              return (
-                <>
-                  <div className="mt-1.5 h-2.5 overflow-hidden rounded-full border border-[#3b2a1e] bg-white">
-                    <div className="h-full bg-gradient-to-r from-[#e8503a] to-[#ffb703] transition-all duration-300" style={{ width: `${pct}%` }} />
-                  </div>
-                  <div className="mt-1 text-[10px] font-black text-[#7d1d4d]">
-                    {s.managerLevel >= 15 ? '👑 已达最高主播等级' : `再买 ${mp.need - mp.cur} 级升级晋升 Lv.${nextLv}（${mp.cur}/${mp.need}）· 全场再+50%`}
-                  </div>
-                  {nextUnlocks.length > 0 && (
-                    <div className="mt-0.5 text-[10px] font-bold text-[#b83a2a]">🔓 晋升即解锁工坊：{nextUnlocks.join('、')} + 开播礼金！</div>
-                  )}
-                </>
-              );
-            })()}
+            <div className="mt-1 h-2 overflow-hidden rounded-full border border-[#3b2a1e] bg-white">
+              <div className="h-full bg-gradient-to-r from-[#e8503a] to-[#ffb703]" style={{ width: `${Math.min(100, (managerProgressToNext(s).cur / Math.max(1, managerProgressToNext(s).need)) * 100)}%` }} />
+            </div>
           </div>
-
           <div className="flex-1 space-y-2 overflow-y-auto p-2.5">
-            {UPGRADE_DEFS.map((u) => {
+            {UPGRADE_DEFS.filter((u) => isUpgradeUnlocked(s, u.key)).map((u) => {
               const lv = levelOf(s, u.key);
               const unlocked = isUpgradeUnlocked(s, u.key);
               const quote = upgradeQuote(s, u.key, buyMode);
@@ -763,6 +803,7 @@ export function App() {
                   <button
                     disabled={!canBuy}
                     onClick={() => handleBuyUpgrade(u.key, buyMode)}
+                    data-tut-buy-pairer={u.key === 'pairer' ? '1' : undefined}
                     className={`mt-1.5 w-full rounded-xl py-1 text-xs font-black ${canBuy || maxed ? 'sticker-btn-mint' : 'sticker-btn'}`}
                   >
                     {maxed ? '✓ 已满级 MAX' : (lv === 0 && (u.key === 'pairer' || u.key === 'auto')) ? `${u.key === 'pairer' ? '购置解锁' : '购置机器'} · ¥${fmtCN(quote.cost)}` : `${quote.count > 1 ? `连升${quote.count}级` : '升级'} · ¥${fmtCN(quote.cost)}`}
@@ -771,12 +812,25 @@ export function App() {
               );
             })}
 
+
+            {(() => {
+              const lockedItems = UPGRADE_DEFS.filter((u) => !isUpgradeUnlocked(s, u.key));
+              if (lockedItems.length === 0) return null;
+              const minLv = Math.min(...lockedItems.map((u) => UPGRADE_UNLOCK_MANAGER_LV[u.key]));
+              const names = lockedItems.filter((u) => UPGRADE_UNLOCK_MANAGER_LV[u.key] === minLv).map((u) => u.name).join('、');
+              return (
+                <div className="rounded-xl border border-dashed border-[#a8957c] bg-[#f3ede2] px-2.5 py-2 text-[10px] font-bold text-[#6b5b4b]">
+                  <div className="font-black text-[#7d5a2b]">🔒 主播 Lv.{minLv} 解锁：{names}</div>
+                  <div className="mt-0.5">多买上方升级晋升主播即可自动解锁</div>
+                </div>
+              );
+            })()}
             {nextLocked ? (
               <div className="rounded-2xl border-2 border-[#3b2a1e] bg-[#fff4cc] p-3 shadow-[3px_3px_0_#3b2a1e]">
                 <div className="flex items-center gap-2.5">
                   <img src={incBoxUrl(nextLocked.id)} alt="" className="h-11 w-11 object-contain drop-shadow" />
                   <div>
-                    <div className="text-xs font-black">🔓 新货盘：{nextLocked.name}</div>
+                    <div className="text-xs font-black">新货盘：{nextLocked.name}</div>
                     <div className="text-[10px] font-bold text-[#7d6b58]">解锁后顾客会点它！袋价 ¥{fmtCN(nextLocked.packPrice)}</div>
                   </div>
                 </div>
@@ -796,8 +850,7 @@ export function App() {
               </div>
             ) : (
               <div className="rounded-2xl border-2 border-[#2cb67d] bg-[#e9f9f0] p-3 text-center text-xs font-black text-[#1d5c43]">✅ 6 盘货盘全部解锁！</div>
-            )}
-          </div>
+            )}          </div>
         </aside>
 
         {/* 中栏：顾客小票 + 暖木桌面大舞台 */}
@@ -866,12 +919,10 @@ export function App() {
                     </div>
                   </div>
 
-                  <div className={`mt-1 rounded-lg px-2 py-0.5 text-center text-[10px] font-black ${guideText ? 'bg-[#fff4cc] text-[#6b4a1b]' : 'bg-[#fff4cc] text-[#6b4a1b]'}`}>
-                    <span data-guide-banner="true">{guideText || `🔁 碰一对加拆1袋 · 三连加拆2袋（最多加拆 ${curOrder.bonusCap} 袋）· 高货上右边展示架，结单一起发走`}</span>
-                  </div>
+
 
                   <div className="mt-1 flex items-center gap-1.5 overflow-hidden whitespace-nowrap border-t border-dashed border-[#d8c7ad] pt-1 text-[10px] font-bold text-[#7d6b58]">
-                    <span className="font-black text-[#5b4329]" title="🔥 热度高的小费高！升级机器加快做单，排队顾客就不会凉～">⏳ 排队(火苗=热乎小费)：</span>
+                    <span className="font-black text-[#5b4329]" title="火苗🔥代表顾客热乎度：等太久小费会降温，升级机器加快做单保持热乎！">⏳ 排队</span>
                     {s.nextQueue.map((p, i) => (
                       <span key={`${p.name}-${i}`} className="rounded-lg border border-[#d8c7ad] bg-[#faf3e6] px-2 py-0 text-[#5b4329]">
                         {p.heat >= 0.82 ? '🔥' : p.heat >= 0.65 ? '♨️' : '❄️'}{i + 1}.{p.avatar}（{INC_SERIES_MAP[(p.seriesId || 'forest')].short}·拍1拆{[6, 8, 17, 30, 45][p.tierIdx]}）
@@ -935,7 +986,7 @@ export function App() {
           <div className="flex min-h-0 w-full max-w-[940px] flex-1 items-center justify-center overflow-hidden">
             <div
               data-wood-mat="true"
-              style={{ height: 'clamp(280px, calc(100vh - 346px), 466px)' }}
+              style={{ height: 'clamp(285px, calc(100vh - 308px), 506px)' }}
               className="wood-mat relative flex min-h-0 w-full flex-col overflow-hidden rounded-[1.8rem] p-2.5 sm:p-3"
             >
               {/* 三列道具陈设 */}
@@ -1404,89 +1455,64 @@ export function App() {
             )}
             <div className="flex items-center gap-1.5 text-[11px] font-black text-[#5b4329]">
               <img src={incBoxUrl(s.seriesId)} alt="" className="h-5 w-5 object-contain" />
-              {curOrder ? `本单点单：${INC_SERIES_MAP[curOrder.seriesId].name}（袋价 ¥${curOrder.packPrice}）` : `货盘授权 ${s.unlocked.length}/6`} · 空格键拆袋 · 顾客系列随机点单
+              空格键也能拆袋
             </div>
           </div>
         </main>
 
-        {/* 右栏：下一步目标 / 私藏展柜 / 分店 / 战绩 */}
-        <aside className="flex w-full flex-col gap-3 overflow-y-auto lg:w-[304px]" style={{ scrollbarWidth: 'none' }}>
-          <div className="sticker-panel rounded-3xl bg-[#fff8dc] p-4">
+        {showRight && (
+        <aside className="flex w-full flex-col gap-2.5 overflow-y-auto lg:w-[284px]" style={{ scrollbarWidth: 'none' }}>
+          {/* 当前目标 */}
+          <div className="sticker-panel rounded-3xl bg-[#fff8dc] p-3.5">
             <div className="flex items-center justify-between text-xs font-black">
-              <span>🎯 下一步做什么？</span>
-              <span className="text-[10px] text-[#8c7a63]">{s.milestonesClaimed.length}/{INC_MILESTONES.length}</span>
+              <span>🎯 当前目标</span>
+              <span className="text-[10px] font-bold text-[#8c7a63]">{s.milestonesClaimed.length}/{INC_MILESTONES.length}</span>
             </div>
             {nextMilestone ? (
-              <div className="mt-2">
-                <div className="text-sm font-black">{nextMilestone.title}</div>
-                <div className="mt-1.5 flex items-center justify-between text-xs font-bold text-[#7d6b58]">
+              <div className="mt-1.5">
+                <div className="text-xs font-black leading-snug">{nextMilestone.title}</div>
+                <div className="mt-1.5 flex items-center justify-between text-[11px] font-bold text-[#7d6b58]">
                   <span>{nextMilestone.progress ? nextMilestone.progress(s) : ''}</span>
-                  <span className="rounded bg-[#2cb67d] px-1.5 py-0.5 text-[11px] font-black text-white">奖 ¥{fmtCN(nextMilestone.reward)}</span>
+                  <span className="rounded bg-[#2cb67d] px-1.5 py-0.5 font-black text-white">奖 ¥{fmtCN(nextMilestone.reward)}</span>
                 </div>
               </div>
             ) : (
-              <div className="mt-2 text-sm font-black text-[#2b8a67]">🏆 全部目标达成！继续扩张分店与全图鉴吧！</div>
+              <div className="mt-1 text-xs font-black text-[#2b8a67]">🏆 全部目标达成！冲击图鉴与分店吧！</div>
             )}
           </div>
 
-          {/* 私藏展柜（挪到右栏，界面更干净） */}
-          <div className="sticker-panel rounded-3xl p-3.5">
-            <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
-              <span className="font-black">🖼 私藏展柜 <span className="text-[10px] font-bold text-[#8c7a63]">（永久收租 {shelfGroup.count}/{shelfGroup.cap}）</span></span>
-              <span className="sticker-tag rounded-md bg-[#bfead7] px-2 py-0.5 text-[11px] font-black">每秒租金 +¥{fmtCN(shelfPS)}</span>
+          {/* 私藏展柜精简条（不铺 12 格占屏，点击小图看大图、点「图鉴」看全部） */}
+          <div className="sticker-panel rounded-3xl p-3">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-black">🖼 私藏展柜</span>
+              <span className="rounded-md bg-[#bfead7] px-2 py-0.5 text-[11px] font-black text-[#143f2e]">+¥{fmtCN(shelfPS)}/秒</span>
             </div>
-            <div className="mt-2 grid grid-cols-6 gap-1.5">
-              {Array.from({ length: 12 }).map((_, i) => {
+            <div className="mt-2 grid grid-cols-4 gap-1.5">
+              {Array.from({ length: 4 }).map((_, i) => {
                 const it = shelfGroup.items[i];
                 return it ? (
-                  <button key={i} onClick={() => setInspectId(it.id)} className="sticker-tag relative flex h-10 items-center justify-center rounded-lg bg-[#f6efe3] hover:-translate-y-0.5 transition">
-                    <img src={incImgUrl(it.id)} alt="" className="h-8 w-8 object-contain drop-shadow-sm" loading="lazy" />
+                  <button key={i} onClick={() => setInspectId(it.id)} className="sticker-tag flex h-12 items-center justify-center rounded-xl bg-[#f6efe3] hover:-translate-y-0.5 transition" title="点击查看大图（私藏展柜永久收租）">
+                    <img src={incImgUrl(it.id)} alt="" className="h-9 w-9 object-contain drop-shadow-sm" loading="lazy" />
                   </button>
-                ) : <div key={i} className="flex h-10 items-center justify-center rounded-lg border-2 border-dashed border-[#d6c3a3] text-[9px] text-[#b3a086]">空</div>;
+                ) : <div key={i} className="flex h-12 items-center justify-center rounded-xl border-2 border-dashed border-[#d6c3a3] text-[10px] text-[#b3a086]">空</div>;
               })}
             </div>
-            <div className="mt-1.5 flex items-center justify-between gap-1 text-[10px] font-bold text-[#8c7a63]">
-              <span className="truncate">自动摆最好的宝贝收租 · 点图放大</span>
-              {shelfGroup.synergyText && <span className="shrink-0 whitespace-nowrap rounded border border-[#3b2a1e] bg-[#f8d7f3] px-1.5 text-[#3b2a1e]">{shelfGroup.synergyText}</span>}
+            <div className="mt-2 flex items-center justify-between text-[10px] font-bold text-[#8c7a63]">
+              <span>{shelfGroup.synergyText || '图鉴宝贝永久收租'}</span>
+              <button onClick={() => setDexOpen('normal')} className="font-black text-[#2b8a67] hover:underline">全部 {shelfGroup.count}/12 ›</button>
             </div>
           </div>
 
-          <div className="sticker-panel rounded-3xl bg-[#ffeef5] p-4">
-            <div className="flex items-center justify-between text-xs font-black">
-              <span>🏪 连锁分店扩张</span>
-              <span className="sticker-tag rounded bg-white px-1.5 py-0.5 text-[10px]">已开 {s.branches} 家</span>
-            </div>
-            <p className="mt-1.5 text-xs font-bold leading-relaxed text-[#6b5135]">
-              开下一家分店，<b className="text-[#e8503a]">全场所有收益永久 ×2</b>！图鉴、装修、机器技能全部保留不重来。
-            </p>
-            <button
-              disabled={s.cash < bCost}
-              onClick={() => { if (buyBranch(sRef.current)) { liveSfx.se(); showBanner(`🏪 第 ${sRef.current.branches} 家分店开业！全场收益 ×2！`, 'gold'); commit(); } }}
-              className={`mt-3 w-full rounded-2xl py-2.5 text-sm font-black ${s.cash >= bCost ? 'sticker-btn-coral' : 'sticker-btn'}`}
-            >
-              扩张分店（倍率→×{bMult * 2}）· ¥{fmtCN(bCost)}
+          {/* 次级功能收纳入口（分店买得起了亮红点！） */}
+          <div className="grid grid-cols-2 gap-2.5">
+            <button onClick={() => setBranchOpen(true)} className="sticker-btn relative rounded-2xl px-3 py-2.5 text-xs font-black">
+              🏪 分店
+              {s.cash >= bCost && <span className="absolute -right-1 -top-1 h-3 w-3 rounded-full border-2 border-white bg-[#e8503a]" />}
             </button>
-          </div>
-
-          <div className="sticker-panel rounded-3xl p-3.5">
-            <div className="mb-2 flex items-center justify-between text-xs font-black">
-              <span>📦 最近开到</span>
-              <span className="text-[10px] text-[#8c7a63]">累计配对 {s.pairCount} 对</span>
-            </div>
-            <div className="grid grid-cols-6 gap-1.5">
-              {recentOut.length === 0 ? (
-                <div className="col-span-6 py-1 text-center text-xs font-bold text-[#a38e72]">点下方红按钮开始拆第一单～</div>
-              ) : (
-                recentOut.map((id, i) => (
-                  <button key={`${id}-${i}`} onClick={() => setInspectId(id)} className="sticker-tag aspect-square overflow-hidden rounded-lg bg-[#f6efe3] p-0.5 hover:scale-105 transition">
-                    <img src={incImgUrl(id)} alt="" className="h-full w-full object-contain" loading="lazy" />
-                  </button>
-                ))
-              )}
-            </div>
-            <p className="mt-2 text-center text-[10px] font-bold text-[#8c7a63]">💤 挂机或离线都在赚钱，回来领收益！</p>
+            <button onClick={() => setShowRoute(true)} className="sticker-btn rounded-2xl px-3 py-2.5 text-xs font-black">📖 玩法说明</button>
           </div>
         </aside>
+        )}
       </div>
 
       {/* 顶部喜报横幅 */}
@@ -1618,6 +1644,7 @@ export function App() {
                   <span>出隐藏款弹全屏演出</span><span>{s.settings.showHiddenModal ? '开' : '关（推荐）'}</span>
                 </button>
                 <button onClick={() => { setSettingsOpen(false); setShowRoute(true); }} className="sticker-btn-cream w-full rounded-xl px-4 py-3">查看排单与玩法说明</button>
+                <button onClick={() => { startTutorial(); }} className="sticker-btn w-full rounded-xl px-4 py-3">重播新手引导</button>
               </div>
               <div className="mt-5 flex items-center justify-between border-t-2 border-[#3b2a1e]/15 pt-4">
                 <button onClick={() => {
@@ -1666,6 +1693,59 @@ export function App() {
           </div>
         )}
       </AnimatePresence>
+      {/* 分店扩张收纳弹窗 */}
+      {branchOpen && (
+        <div className="fixed inset-0 z-[115] flex items-center justify-center bg-[#3b2a1e]/45 p-4 backdrop-blur-[2px]" onClick={(e) => { if (e.target === e.currentTarget) setBranchOpen(false); }}>
+          <div className="sticker-panel w-full max-w-sm rounded-3xl bg-[#fff8f9] p-6 text-center">
+            <h3 className="text-lg font-black">🏪 连锁分店扩张</h3>
+            <p className="mt-2 text-xs font-bold text-[#6b5135]">目前已开 {s.branches} 家分店 · 全场所有收益倍率 <b className="text-[#e8503a]">×{bMult}</b></p>
+            <p className="mt-1 text-xs font-bold text-[#7d6b58]">开下一家分店全场永久 ×2！图鉴、装修、升级全部保留。</p>
+            <button
+              disabled={s.cash < bCost}
+              onClick={() => { if (buyBranch(sRef.current)) { liveSfx.se(); showBanner(`🏪 第 ${sRef.current.branches} 家分店开业！全场收益 ×2！`, 'gold'); commit(); setBranchOpen(false); } }}
+              className={`mt-4 w-full rounded-2xl py-2.5 text-sm font-black ${s.cash >= bCost ? 'sticker-btn-coral' : 'sticker-btn'}`}
+            >
+              开下一家（倍率→×{bMult * 2}）· ¥{fmtCN(bCost)}
+            </button>
+            <button onClick={() => setBranchOpen(false)} className="sticker-btn mt-2 w-full rounded-xl py-2 text-xs font-black">关闭</button>
+          </div>
+        </div>
+      )}
+
+      {/* 真·聚光灯新手引导（不挡鼠标，点高亮目标直接推进） */}
+      {(() => {
+        if (s.tutorialDone) return null;
+        const guideMap: Record<number, GuideStepView> = {};
+        if (tutorialStep === 0) {
+          guideMap[0] = { title: '拆袋上桌', body: '欢迎开播！第一位顾客点了森林盲盒。点下方红色按钮拆 3 袋，把公仔摆到直播垫上吧！', targetSelector: '[data-main-action="spawn"]' };
+        } else if (tutorialStep === 1) {
+          const fp = findPairOnBoard(s);
+          guideMap[1] = fp
+            ? { title: '同色碰对加拆', body: '把【相同衬卡底色】的两只拖到一起碰掉（或点第一只再点同色那只）！碰一对就会【加拆 1 袋】新盲袋！', targetSelector: `[data-slot="${fp[0]}"]`, extraSelectors: [`[data-slot="${fp[1]}"]`] }
+            : { title: '凑出同色对子', body: '桌上还没有同底色对子，再点下方按钮拆几袋，有对子后碰掉它！', targetSelector: '[data-main-action="spawn"]' };
+        } else if (tutorialStep === 2) {
+          guideMap[2] = { title: '镜头展示架', body: '拆到 SR、隐藏款或离谱高货会自动摆上这个展示架，不会被碰掉！结单时一起发货，还给你一笔高货展示奖。', targetSelector: '[data-showcase-rack]', showNextButton: true, nextLabel: '知道啦，继续 →' };
+        } else if (tutorialStep === 3) {
+          guideMap[3] = { title: '结单发货赚第一桶金', body: '把待拆袋拆完、桌上没有同底色对子就会自动打包发货拿钱！来，把这一单做完领第一桶金吧！', targetSelector: '[data-main-action="spawn"], [data-main-action="finish"]' };
+        } else if (tutorialStep === 4) {
+          guideMap[4] = { title: '买升级晋升主播', body: '左栏升级工坊开张啦！点这里买下【配对机械手】帮你自动碰对。左栏主播等级靠买升级晋升，能解锁更多系统！', targetSelector: '[data-tut-buy-pairer]', placement: 'right' };
+        } else {
+          guideMap[5] = { title: '', body: '上岗成功！记住三件事：①碰同底色加袋赚钱；②高货自动上展示架；③多买升级晋升主播等级解锁新系统。现在正式营业吧！', placement: 'center', showNextButton: true, nextLabel: '开始正式营业！' };
+        }
+        const gv = guideMap[tutorialStep] || guideMap[5];
+        return (
+          <TutorialGuide
+            view={gv}
+            stepIndex={tutorialStep >= 5 ? 6 : tutorialStep}
+            totalSteps={6}
+            onNext={() => {
+              if (tutorialStep === 2) { tutBaseRef.current.ordersDone = sRef.current.ordersDone; setTutorialStep(3); }
+              else if (tutorialStep >= 5) finishTutorial();
+            }}
+            onSkip={finishTutorial}
+          />
+        );
+      })()}
     </div>
   );
 }

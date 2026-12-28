@@ -46,6 +46,7 @@ export function createIncState(): IncState {
     nextUid: 1,
     lastSavedAt: Date.now(),
     stats: { seCount: 0, spCount: 0, memeCount: 0, star5Count: 0 },
+    tutorialDone: false,
     settings: { soundOn: true, showHiddenModal: false },
   };
   // 第 1 位顾客固定为标准套餐「拍 1 拆 8」并许愿一个直观的颜色，方便开局秒懂
@@ -80,6 +81,8 @@ export function loadIncState(): IncState {
     const s: IncState = {
       ...init, ...p,
       settings: { ...init.settings, ...(p.settings || {}) },
+      // 老存档若已有进度，默认视为已完成引导（不突然糊脸）；可通过右上角 ? 按钮随时重看
+      tutorialDone: typeof p.tutorialDone === 'boolean' ? p.tutorialDone : ((p.ordersDone || 0) > 0 || (p.lifetimeBags || 0) > 3 || (p.pairerLv || 0) > 0),
       stats: { ...init.stats, ...(p.stats || {}) },
       orderLv: typeof p.orderLv === 'number' ? p.orderLv : 0,
       preferSeriesId: (p.preferSeriesId && (p.preferSeriesId === 'all' || (Array.isArray(p.unlocked) && p.unlocked.includes(p.preferSeriesId)))) ? p.preferSeriesId : 'all',
