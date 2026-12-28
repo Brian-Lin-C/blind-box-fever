@@ -132,5 +132,6 @@ export interface PairResult {
   color: number;
   reward: number; // 本次配对给本单追加的提成（结单统一入账）
   combo: number; // 本单内累计第几次碰
-  clearBonus?: number; // 触发清台额外加拆的袋数
+  pairBagBonus?: number; // 本次配对触发加拆进待拆队列的袋数（普通碰+1/三连+2）
+  clearBonus?: number; // 触发清台额外加拆进队列的袋数
 }

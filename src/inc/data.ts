@@ -11,6 +11,8 @@ export const INC_COLORS = [
   { id: 3, name: '天空蓝', bg: '#cce9ff', border: '#5aa9e6', ink: '#1c5d91' },
   { id: 4, name: '薰衣草紫', bg: '#e5d8ff', border: '#a184e8', ink: '#55329e' },
   { id: 5, name: '蜜橘橙', bg: '#ffdcc2', border: '#e89252', ink: '#9c4912' },
+  { id: 6, name: '奶茶棕', bg: '#e6d2bd', border: '#a67c52', ink: '#5e3d1e' },
+  { id: 7, name: '珊瑚红', bg: '#ffc4b8', border: '#e06048', ink: '#8f2917' },
 ];
 
 export interface IncSeriesMeta {
@@ -29,7 +31,7 @@ export const INC_SERIES: IncSeriesMeta[] = [
   { id: 'sweet', name: '甜心烘焙坊', short: '甜心', packPrice: 160, unlockCost: 18000, accent: '#f472b6', tagline: '草莓糖霜 · 甜心烘焙' },
   { id: 'magma', name: '暗黑机甲', short: '机甲', packPrice: 700, unlockCost: 140000, accent: '#f43f5e', tagline: '黑金装甲 · 硬核帅萌' },
   { id: 'astral', name: '星界神话', short: '星界', packPrice: 3000, unlockCost: 1400000, accent: '#c084fc', tagline: '紫金水晶 · 神话星辉' },
-  { id: 'cyber', name: '赛博霓虹', short: '赛博', packPrice: 15000, unlockCost: 30000000, accent: '#22d3ee', tagline: '霓虹夜光 · 赛博潮玩' },
+  { id: 'cyber', name: '赛博霓虹', short: '赛博', packPrice: 15000, unlockCost: 26000000, accent: '#22d3ee', tagline: '霓虹夜光 · 赛博潮玩' },
 ];
 export const INC_SERIES_MAP: Record<SeriesId, IncSeriesMeta> = Object.fromEntries(INC_SERIES.map((s) => [s.id, s])) as Record<SeriesId, IncSeriesMeta>;
 

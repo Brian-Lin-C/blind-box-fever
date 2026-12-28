@@ -101,8 +101,8 @@ export function saveIncState(s: IncState): void {
 // ================= 速率与倍率 =================
 export function branchMult(s: IncState): number { return Math.pow(2, s.branches); }
 // 自动拆袋速度：Lv1 0.6袋/秒，每级 +0.055，上限 1.6袋/秒（最快 0.625s 一袋，看清每只公仔）
-// 自动拆袋速度：Lv1 0.4袋/秒（2.5秒一袋看得清），每级 +0.025，硬上限 0.9袋/秒（最快也要 1.1 秒一袋）
-export function autoRate(s: IncState): number { return s.autoLv === 0 ? 0 : Math.min(0.9, 0.4 + (s.autoLv - 1) * 0.025); }
+// 自动拆袋速度：Lv1 0.5袋/秒（2.0秒一袋，配合碰对加拆节奏看得清），每级 +0.022，硬上限 0.9袋/秒
+export function autoRate(s: IncState): number { return s.autoLv === 0 ? 0 : Math.min(0.9, 0.5 + (s.autoLv - 1) * 0.022); }
 // 机械手碰对间隔：Lv1 2.0s/对，每级 x0.95，下限 0.4s
 // 机械手碰对间隔：Lv1 2.6s/对（悠闲有节奏），每级 x0.95，下限 0.85s（最快也不到 1 秒一对）
 export function pairerInterval(s: IncState): number { return s.pairerLv === 0 ? Infinity : Math.max(0.85, 2.6 * Math.pow(0.95, s.pairerLv - 1)); }
@@ -179,7 +179,9 @@ export function makeOrderFromPreview(s: IncState, prev: CustomerPreview, forceWi
   if (forceWish === undefined && s.currentOrder && s.currentOrder.wishColor === wish && Math.random() < 0.6) {
     wish = (wish + 1 + Math.floor(Math.random() * (INC_COLORS.length - 1))) % INC_COLORS.length;
   }
-  const bonusCap = Math.max(3, Math.round(tier.bags * 0.35));
+  // 每单加拆总额度封顶：小单 generous 滚雪球（8袋最多加拆16袋->总24），大单收着点防一单拆5分钟
+  const capByTier = [10, 16, 32, 45, 65];
+  const bonusCap = capByTier[prev.tierIdx] ?? tier.bags * 2;
   return {
     customerName: prev.name,
     avatar: prev.avatar,
@@ -218,11 +220,11 @@ export function ensureCurrentOrder(s: IncState, now = Date.now(), forceFirstTier
 
 export function orderBaseFee(s: IncState, o: CustomerOrder): number {
   const tier = ORDER_TIERS[o.tierIdx] || ORDER_TIERS[1];
-  return o.packPrice * o.baseBags * tier.feeMult * 0.62 * profitMult(s);
+  return o.packPrice * o.baseBags * tier.feeMult * 0.78 * profitMult(s);
 }
 export function orderTip(s: IncState, o: CustomerOrder): number {
   const base = orderBaseFee(s, o);
-  const rate = 0.25 + 0.03 * o.pairs + 0.03 * (o.bonusCap - o.bonusLeft) + o.tipBonus;
+  const rate = 0.25 + 0.025 * o.pairs + 0.012 * (o.bonusCap - o.bonusLeft) + o.tierIdx * 0.12 + o.tipBonus;
   return base * rate;
 }
 export function orderLeftoverValue(s: IncState, o: CustomerOrder, boardCount: number): number {
@@ -272,13 +274,13 @@ export function estimatePairPerSec(s: IncState): number {
   const ws = tierWeights(s.orderLv);
   const totW = ws.reduce((a, b) => a + b, 0);
   const avgBase = ORDER_TIERS.reduce((acc, t, i) => acc + t.bags * (ws[i] / totW), 0);
-  const estBags = avgBase * 1.14;
-  const estPairs = estBags * 0.34;
+  const estBags = avgBase * 1.85;
+  const estPairs = Math.max(1, (estBags - 3.1) / 2);
   const P = INC_SERIES_MAP[s.seriesId].packPrice;
   const avgFeeMult = ORDER_TIERS.reduce((acc, t, i) => acc + t.feeMult * (ws[i] / totW), 0);
-  const avgFee = P * avgBase * avgFeeMult * 0.62 * profitMult(s);
-  const estTip = avgFee * (0.25 + 0.03 * estPairs + 0.03 * (estBags - avgBase) + 0.03);
-  const estOrderTotal = avgFee + estPairs * P * 0.92 * profitMult(s) + estTip + P * 0.45 * profitMult(s);
+  const avgFee = P * avgBase * avgFeeMult * 0.78 * profitMult(s);
+  const estTip = avgFee * (0.25 + 0.025 * estPairs + 0.012 * (estBags - avgBase) + 0.15 + 0.04);
+  const estOrderTotal = avgFee + estPairs * P * 0.92 * profitMult(s) + estTip + P * 0.5 * profitMult(s);
   // 拆袋与机械手并行工作，瓶颈取较慢者
   const workTime = Math.max(estBags / autoRate(s), estPairs * pairerInterval(s));
   const cycle = workTime + ORDER_REST_MS / 1000 + SETTLE_BUFFER_MS / 1000;
@@ -470,7 +472,7 @@ export function spawnBag(s: IncState, forceColor?: number): SpawnResult {
 
 // 新牌型奖励倍率（多给钱与小费，不加袋！）
 export const SAME_REWARD_MULT = 1.8; // 同款碰提成倍率
-export const TRIPLE_REWARD_MULT = 3.8; // 三连大满贯提成倍率（一次消3只）
+export const TRIPLE_REWARD_MULT = 3.2; // 三连大满贯提成倍率（一次消3只，另加拆2袋）
 export const TRIPLE_TIP_BONUS = 0.12; // 三连大满贯给本单小费加成
 
 // 4×3 桌面共 14 条三连线路：横 6 条、竖 4 条、斜 4 条（均为连续 3 格）
@@ -565,6 +567,7 @@ export function pairSlots(s: IncState, slotA: number, slotB: number, combo = 0):
   if (slotC !== undefined) s.board[slotC] = null;
 
   let reward = 0;
+  let pairBagBonus = 0;
   let clearBonus = 0;
   if (o) {
     o.pairs++;
@@ -573,16 +576,24 @@ export function pairSlots(s: IncState, slotA: number, slotB: number, combo = 0):
     const base = o.packPrice * 0.85 * profitMult(s) * comboMult;
     if (kind === 'triple') {
       reward = base * TRIPLE_REWARD_MULT;
-      o.tipBonus += TRIPLE_TIP_BONUS; // 三连大满贯额外提升本单小费！
+      o.tipBonus += TRIPLE_TIP_BONUS;
     } else if (kind === 'same') {
-      reward = base * SAME_REWARD_MULT; // 同款碰 1.8 倍提成
+      reward = base * SAME_REWARD_MULT;
     } else {
       reward = base;
     }
-    o.pairCash += reward; // 全部记入本单提成，结单统一入账（不加袋，保持慢节奏！）
+    o.pairCash += reward; // 提成记小票，结单统一入账
     o.lastActionAt = Date.now();
 
-    // 清台加袋规则保持不变（受每单 bonusCap 封顶）
+    // 【核心循环】碰一对 -> 恭喜加拆 1 袋！三连大满贯 -> 加拆 2 袋！（加进待拆 queue，慢速拆上桌，受每单 bonusLeft 总额度封顶）
+    if (o.bonusLeft > 0) {
+      const wantAdd = kind === 'triple' ? 2 : 1;
+      pairBagBonus = Math.min(wantAdd, o.bonusLeft);
+      o.queue += pairBagBonus;
+      o.bonusLeft -= pairBagBonus;
+    }
+
+    // 清台大奖：桌面碰光且距上次清台已拆 >=3 袋 -> 加拆 3 袋进队列（共用 bonusLeft 额度池）
     const boardNowEmpty = s.board.every((x) => !x);
     if (boardNowEmpty && o.opened - o.lastClearOpened >= 3 && o.bonusLeft > 0) {
       clearBonus = Math.min(3, o.bonusLeft);
@@ -597,7 +608,7 @@ export function pairSlots(s: IncState, slotA: number, slotB: number, combo = 0):
 
   return {
     ok: true, kind, slotA, slotB, slotC, idA: a.id, idB: b.id, idC, name: a.name, color: a.color,
-    reward, combo: o ? o.pairs : combo + 1, clearBonus,
+    reward, combo: o ? o.pairs : combo + 1, pairBagBonus, clearBonus,
   };
 }
 
@@ -643,7 +654,7 @@ export function applyOffline(s: IncState): { seconds: number; gain: number } | n
   const capped = Math.min(sec, 8 * 3600);
   const ps = totalIncomePerSec(s);
   if (ps <= 0.01) return null;
-  const gain = Math.floor(ps * capped * 0.65);
+  const gain = Math.floor(ps * capped * 0.85);
   s.cash += gain; s.totalEarned += gain;
   // 离线已按速率总结算，重置做了一半的当前单，防止本单提成重复发放
   s.board = Array(BOARD_SLOTS).fill(null);

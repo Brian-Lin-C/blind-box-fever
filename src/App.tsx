@@ -26,7 +26,7 @@ interface MergeFx {
   slotA: number; slotB: number; slotC?: number;
   xA: number; yA: number; xB: number; yB: number; xC: number; yC: number; mx: number; my: number;
   idA: string; idB: string; idC?: string; color: number;
-  reward: number; combo: number; auto: boolean; clearBonus: number; delayMs: number;
+  reward: number; combo: number; auto: boolean; pairBagBonus: number; clearBonus: number; delayMs: number;
 }
 interface FloatItem { id: number; text: string; color: string; x: number; y: number; big?: boolean }
 interface BannerItem { id: number; text: string; tone: 'gold' | 'green' | 'coral' }
@@ -65,6 +65,7 @@ export function App() {
   const [recentOut, setRecentOut] = useState<string[]>([]);
   const [displayCash, setDisplayCash] = useState(state.cash);
   const [pairHintUntil, setPairHintUntil] = useState(0);
+  const [bagAddedNotice, setBagAddedNotice] = useState<{ id: number; count: number; reason: string } | null>(null);
   const [, forceTick] = useState(0);
 
   const modalOpenRef = useRef(false);
@@ -110,7 +111,7 @@ export function App() {
       id, kind: res.kind || 'pair', slotA: res.slotA, slotB: res.slotB, slotC: res.slotC,
       xA: pA.x, yA: pA.y, xB: pB.x, yB: pB.y, xC: pC.x, yC: pC.y, mx, my,
       idA: res.idA, idB: res.idB, idC: res.idC, color: res.color,
-      reward: res.reward, combo: res.combo, auto: isAuto, clearBonus: res.clearBonus || 0, delayMs,
+      reward: res.reward, combo: res.combo, auto: isAuto, pairBagBonus: res.pairBagBonus || 0, clearBonus: res.clearBonus || 0, delayMs,
     }]);
     window.setTimeout(() => setMerges((prev) => prev.filter((m) => m.id !== id)), 1480 + delayMs);
   }, []);
@@ -135,11 +136,20 @@ export function App() {
     }
     if (isAuto) setArmSwing((t) => t + 1);
     pushMergeAnim(res, isAuto, delayMs);
-    if (res.clearBonus) {
+    const totalBagAdded = (res.pairBagBonus || 0) + (res.clearBonus || 0);
+    if (totalBagAdded > 0) {
+      const reason = res.clearBonus && !res.pairBagBonus ? '清台奖励' : res.kind === 'triple' ? '三连大满贯' : '碰对奖励';
+      const noticeId = Date.now() + Math.random();
       window.setTimeout(() => {
-        liveSfx.sr();
-        pushFloat(`✨ 清台！加拆 ${res.clearBonus} 袋！`, '#e8503a', 50, 30, true);
-      }, delayMs + 300);
+        setBagAddedNotice({ id: noticeId, count: totalBagAdded, reason });
+        liveSfx.bell(9, true); // 加拆专属清脆铃声：恭喜加拆！
+      }, delayMs + 360);
+      window.setTimeout(() => {
+        setBagAddedNotice((cur) => (cur && cur.id === noticeId ? null : cur));
+      }, delayMs + 2700);
+      if (res.clearBonus) {
+        window.setTimeout(() => pushFloat(`✨ 清台！加拆 +${res.clearBonus} 袋！`, '#e8503a', 50, 28, true), delayMs + 350);
+      }
     }
   }, [pushMergeAnim, pushFloat]);
 
@@ -472,9 +482,9 @@ export function App() {
   if (s.ordersDone < 5) {
     if (!curOrder) guideText = '📦 太棒啦！刚才那一单已经打包寄走，马上迎接下一位顾客～';
     else if (curOrder.queue > 0 && boardCount === 0) guideText = `👉 第 1 步：点下方红色大按钮【拆盲袋】，把 ${curOrder.customerName} 买的盲袋拆到桌上！`;
-    else if (curOrder.queue > 0 && hasPairOnBoard) guideText = `👉 桌上有【同衬卡底色】的两只公仔！把它们拖一起碰掉（或点第一只再点同色那只）！`;
-    else if (curOrder.queue > 0) guideText = `继续点【拆盲袋】！拆中客人的许愿色（${INC_COLORS[curOrder.wishColor].name}）会额外加拆 1 袋～`;
-    else if (hasPairOnBoard) guideText = '本单袋拆完啦！把桌上同底色的两只碰掉就能结单（买「配对机械手」自动碰）！';
+    else if (curOrder.queue > 0 && hasPairOnBoard) guideText = `👉 有【同底色】对子！碰掉一对就会【加拆 1 袋】新盲袋进待拆队列，接着拆接着碰！`;
+    else if (curOrder.queue > 0) guideText = `继续点【拆盲袋】上桌！记住：碰一对就加拆 1 袋，拆中许愿色（${INC_COLORS[curOrder.wishColor].name}）也加拆 1 袋！`;
+    else if (hasPairOnBoard) guideText = '待拆袋暂时清空！继续碰桌上同底色对子（额度没用完还会送新袋来拆），碰光对子就发货！';
   }
 
   const hintFlashing = Date.now() < pairHintUntil;
@@ -657,9 +667,21 @@ export function App() {
 
                     {/* 剩余盲袋 */}
                     <div className="min-w-0 text-center">
-                      <div className="text-[9px] font-black text-[#7d6b58]">本单剩余待拆</div>
-                      <div className="tabular text-lg font-black leading-tight text-[#e8503a]">{curOrder.queue}<span className="text-[10px] font-black text-[#3b2a1e]"> 袋</span></div>
-                      <div className="text-[9px] font-bold text-[#8c7a63]">已拆{curOrder.opened}·余量{curOrder.bonusLeft}</div>
+                      <div className="text-[9px] font-black text-[#7d6b58]">本单待拆盲袋</div>
+                      <motion.div
+                        key={`${s.ordersDone}-${curOrder.queue}`}
+                        initial={{ scale: bagAddedNotice ? 1.45 : 1.15, y: -2 }}
+                        animate={{ scale: 1, y: 0 }}
+                        transition={{ type: 'spring', stiffness: 520, damping: 20 }}
+                        className="tabular text-lg font-black leading-tight text-[#e8503a]"
+                      >
+                        {curOrder.queue}<span className="text-[10px] font-black text-[#3b2a1e]"> 袋</span>
+                      </motion.div>
+                      {bagAddedNotice ? (
+                        <div key={bagAddedNotice.id} className="text-[9px] font-black text-[#1d8a5b]">✨ {bagAddedNotice.reason} +{bagAddedNotice.count} 袋</div>
+                      ) : (
+                        <div className="text-[9px] font-bold text-[#8c7a63]">加拆额度余 {curOrder.bonusLeft}</div>
+                      )}
                     </div>
 
                     {/* 本单预计收入 */}
@@ -668,6 +690,11 @@ export function App() {
                       <div data-order-est-income="true" className="tabular truncate text-base font-black leading-tight text-[#143f2e]">¥{fmtCN(pairTotalOnBoard)}</div>
                       <div className="text-[9px] font-bold text-[#1d5c43]">已碰 {curOrder.pairs} 次 · 结单发</div>
                     </div>
+                  </div>
+
+                  {/* 一句话加拆规则：告诉玩家碰完多拆一个！ */}
+                  <div className="mt-1 rounded-lg bg-[#fff4cc] px-2 py-0.5 text-center text-[10px] font-black text-[#6b4a1b]">
+                    🔁 碰一对 = 加拆 1 袋新盲袋！中许愿色 +1 袋，清台 +3 袋（本单最多加拆 {curOrder.bonusCap} 袋，用完只拿提成不加袋）
                   </div>
 
                   {/* 排队顾客条：一目了然「这单完了换下一位」 */}
@@ -785,10 +812,10 @@ export function App() {
             </div>
 
             {/* 中央 12 格木质展示垫 */}
-            <div data-wood-mat="true" style={{ height: 'clamp(258px, calc(100vh - 326px), 436px)' }} className="wood-mat relative flex min-h-0 flex-1 max-w-[640px] flex-col overflow-hidden rounded-[1.8rem] p-2.5 sm:p-3">
+            <div data-wood-mat="true" style={{ height: 'clamp(250px, calc(100vh - 352px), 414px)' }} className="wood-mat relative flex min-h-0 flex-1 max-w-[640px] flex-col overflow-hidden rounded-[1.8rem] p-2.5 sm:p-3">
               {/* 新手动态引导条 / 规则一句话 */}
               <div className={`mb-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border-2 border-[#3b2a1e] px-3 py-1 text-[11px] font-black ${guideText ? 'bg-[#fff4cc]' : 'bg-[#ffd84d]'}`}>
-                <span data-guide-banner="true">{guideText || '📌 同衬卡底色才能碰 · 同色且同款×1.8 · 同底色3只连成横/竖/斜一线大满贯！'}</span>
+                <span data-guide-banner="true">{guideText || '📌 碰一对 = 加拆 1 袋！（同色才能碰；同色同款提成×1.8；三连大满贯加拆 2 袋！）'}</span>
                 {s.ordersDone >= 5 && curOrder && curOrder.pairs >= 3 && (
                   <span className="sticker-tag rounded-lg bg-[#e8503a] px-2 py-0.5 text-[11px] text-white">本单已碰 {curOrder.pairs} 次</span>
                 )}
@@ -963,8 +990,8 @@ export function App() {
                           <div className={`whitespace-nowrap ${m.kind === 'triple' ? 'text-2xl' : 'text-xl'} font-black`} style={{ color: m.kind === 'triple' ? '#d97706' : m.kind === 'same' ? '#7c3aed' : '#e8503a', WebkitTextStroke: '3px #fffdf8', paintOrder: 'stroke fill' }}>
                             +¥{fmtCN(m.reward)}
                           </div>
-                          <div className={`mt-0.5 inline-block rounded-md border border-[#3b2a1e] px-1.5 text-[10px] font-black ${m.kind === 'triple' ? 'bg-[#ffd84d] text-[#3b2a1e]' : m.kind === 'same' ? 'bg-[#e5d8ff] text-[#5b21b6]' : 'bg-white text-[#3b2a1e]'}`}>
-                            {m.clearBonus ? `加拆 +${m.clearBonus} 袋！` : m.kind === 'triple' ? '🌟 三连大满贯！小费+12%' : m.kind === 'same' ? '✨ 同款碰 ×1.8' : m.auto ? '🦾 机械手 · 本单提成' : '本单提成（结单发）'}
+                          <div className={`mt-0.5 inline-block rounded-md border border-[#3b2a1e] px-1.5 text-[10px] font-black ${m.pairBagBonus + m.clearBonus > 0 || m.kind === 'triple' ? 'bg-[#ffd84d] text-[#3b2a1e]' : m.kind === 'same' ? 'bg-[#e5d8ff] text-[#5b21b6]' : 'bg-white text-[#3b2a1e]'}`}>
+                            {m.clearBonus > 0 ? `🎉 加拆 +${m.pairBagBonus + m.clearBonus} 袋（含清台）！` : m.pairBagBonus > 0 ? (m.kind === 'triple' ? '🎉 三连加拆 +2 袋！' : m.kind === 'same' ? '同款×1.8 · 加拆+1袋' : '🎉 加拆 +1 袋！') : m.kind === 'triple' ? '🌟 三连大满贯！小费+12%' : m.kind === 'same' ? '✨ 同款×1.8（额度满）' : m.auto ? '🦾 机械手 · 提成' : '本单提成（额度满）'}
                           </div>
                         </motion.div>
                       </React.Fragment>
@@ -1251,12 +1278,11 @@ export function App() {
                 <h3 className="text-base font-black">📌 一分钟搞懂「顾客排单对对碰」</h3>
                 <button onClick={() => setShowRoute(false)} className="sticker-btn h-8 w-8 rounded-lg">×</button>
               </div>
-              <p className="mt-3">1️⃣ <b>顾客排单</b>：每位客人买一组盲袋套餐（如拍 1 拆 8），并<b>许愿一种衬卡色</b>。小票上随时看得到他还剩几袋没拆、后面还有谁在排队。</p>
-              <p className="mt-2">2️⃣ <b>底色铁律 + 同款好运</b>：只有<b>衬卡底色相同</b>的两只才能碰（底色不同绝对不能碰！）；如果两只底色相同、还刚好是<b>同一款公仔</b>（选中时亮紫框），触发<b>同款好运碰，提成 ×1.8</b>！</p>
-              <p className="mt-1.5">3️⃣ <b>三连大满贯（位置有讲究！）</b>：横向、竖向或斜向<b>连续 3 格同底色</b>时（可以把公仔拖到空格摆位置凑线！），碰任意两只就会把这条线上 <b>3 只一起消掉</b>，给巨额提成还加 <b>本单小费 +12%</b>！</p>
-              <p className="mt-2">4️⃣ <b>加拆小惊喜</b>：拆中客人许愿色 <b>+1 袋</b>；桌面全部碰空「清台」<b>+3 袋</b>（每单加袋有上限，不会没完没了）。</p>
-              <p className="mt-2">5️⃣ <b>结单换人拿钱</b>：这单盲袋全拆完、桌上也没对可碰时，剩下的散货连同包裹一起寄给客人，<b>底金 + 配对提成 + 小费一次性到账</b>，自动换下一位客人！</p>
-              <p className="mt-2">6️⃣ <b>慢节奏放置</b>：每一袋都看得清再碰！买「配对机械手」自动碰对，买「自动拆袋机」自动拆袋；结单小票默认展示几秒供核对，想连轴转也可点「迎接下一位」或按空格立刻接下一单。</p>
+              <p className="mt-3">1️⃣ <b>顾客排单</b>：每位客人买一个盲袋套餐（如「拍 1 拆 8」）并<b>许愿一种衬卡色</b>。小票显示当前还有多少袋待拆，后面还有顾客排队。</p>
+              <p className="mt-2">2️⃣ <b>核心循环：碰一对，加拆 1 袋！</b>把两只<b>同衬卡底色</b>的公仔碰掉（拖一起或点两只）→ 小票上的「待拆盲袋」立刻 <b>+1 袋</b> → 继续把这些袋子拆出来摆上桌接着碰！直到<b>待拆袋清零且桌上没有同色对子</b>，才结单发货给客人！</p>
+              <p className="mt-2">3️⃣ <b>三种加袋来源（共用每单额度池）</b>：碰一对 <b>+1 袋</b>、拆中客人许愿色 <b>+1 袋</b>、桌面碰光「清台」<b>+3 袋</b>。每单有「加拆上限」（例如拍 1 拆 8 最多加拆 16 袋，一单封顶 24 袋）：所以非酋可能只拆 10 袋，欧皇能连碰连拆滚到 20 多袋！额度用完后再碰只给提成，不再加袋。</p>
+              <p className="mt-2">4️⃣ <b>牌型奖励</b>：只有<b>同底色</b>才能碰（异色再像也不能碰）；同底色且是<b>同一款公仔</b>（紫框提示）提成 ×1.8；横/竖/斜<b>连续 3 格同底色</b>触发<b>三连大满贯</b>：一次消 3 只、<b>加拆 2 袋</b>、高倍提成还加本单小费！</p>
+              <p className="mt-2">5️⃣ <b>钱与放置</b>：碰对提成和小费先记在小票上，结单发货时一次性打进小金库。买「配对机械手」自动帮你碰对加拆，买「自动拆袋机」自动把队列里的袋子拆开上桌，完全挂机看对碰！</p>
               <button onClick={() => setShowRoute(false)} className="sticker-btn-coral mt-4 w-full rounded-xl py-2 font-black">明白啦！</button>
             </div>
           </div>
@@ -1268,7 +1294,7 @@ export function App() {
             <motion.div initial={{ scale: 0.85, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="sticker-panel w-full max-w-md rounded-3xl bg-[#fcf8f0] p-8 text-center">
               <div className="text-5xl">💤🧸</div>
               <h3 className="mt-3 text-2xl font-black">老板，欢迎回来！</h3>
-              <p className="mt-2 text-sm font-bold text-[#7d6b58]">你不在的 <b className="text-[#3b2a1e]">{Math.floor(offlineReport.seconds / 60)} 分钟</b> 里，店里一直在帮你接客营业（按 65% 结算）：</p>
+              <p className="mt-2 text-sm font-bold text-[#7d6b58]">你不在的 <b className="text-[#3b2a1e]">{Math.floor(offlineReport.seconds / 60)} 分钟</b> 里，店里一直在帮你接客营业（按 85% 结算）：</p>
               <div className="sticker-tag mt-5 rounded-2xl bg-[#bfead7] py-4">
                 <div className="text-xs font-black text-[#1d5c43]">离线总收入</div>
                 <div className="mt-1 text-3xl font-black text-[#1d5c43]">+¥ {fmtCN(offlineReport.gain)}</div>
