@@ -174,12 +174,17 @@ const DexCard: React.FC<DexCardProps> = React.memo(({ id, copies, bestQ, onInspe
       <div className="relative mx-2 mt-2 flex h-24 items-center justify-center rounded-xl bg-[#f6efe3] sm:h-28">
         {owned && (isSE || isSP) && <div className="pointer-events-none absolute inset-0 opacity-80"><HiddenAura variant={isSE ? 'se' : 'sp'} /></div>}
         <img src={incThumbUrl(id)} decoding="async" alt={toy?.name || meme?.name} loading="lazy" draggable={false} className={`relative z-10 max-h-full max-w-full object-contain drop-shadow-sm transition group-hover:scale-105 ${owned ? '' : 'opacity-40 grayscale'}`} />
-        {!owned && <span className="sticker-tag absolute left-1 top-1 rounded-md bg-white px-1.5 py-0.5 text-[10px] font-black text-[#7d6b58]"><Lock className="mr-0.5 inline h-2.5 w-2.5" /> 未解锁</span>}
-        <span className="absolute right-1 top-1 rounded-md border border-[#3b2a1e] px-1.5 py-0.5 text-[10px] font-black" style={{ color: rInfo ? '#3b2a1e' : mGroup?.color, background: '#ffffff' }}>
+        {!owned && (
+          <span data-dex-badge="lock" title="未解锁" className="absolute left-1.5 top-1.5 z-20 flex items-center justify-center rounded-md border border-[#3b2a1e] bg-white/95 px-1 py-1 font-black leading-none text-[#7d6b58] shadow-[1px_1px_0_#3b2a1e] sm:px-1.5 sm:py-0.5 sm:text-[10px]">
+            <Lock className="h-2.5 w-2.5 sm:h-3 sm:w-3" />
+            <span className="ml-0.5 hidden sm:inline">未解锁</span>
+          </span>
+        )}
+        <span data-dex-badge="rarity" className="absolute right-1.5 top-1.5 z-20 rounded-md border border-[#3b2a1e] bg-white px-1.5 py-0.5 text-[10px] font-black leading-none shadow-[1px_1px_0_#3b2a1e]" style={{ color: rInfo ? '#3b2a1e' : mGroup?.color }}>
           {toy ? rInfo?.short : mGroup?.short}
         </span>
         {owned && !meme && (
-          <span className="absolute bottom-1 left-1 rounded border border-[#3b2a1e] px-1.5 py-0.5 text-[10px] font-black" style={{ color: QUALITY_LIVE[qIdx].color, background: QUALITY_LIVE[qIdx].bg }}>
+          <span data-dex-badge="quality" className="absolute left-1.5 top-1.5 z-20 rounded-md border border-[#3b2a1e] px-1.5 py-0.5 text-[10px] font-black leading-none shadow-[1px_1px_0_#3b2a1e]" style={{ color: QUALITY_LIVE[qIdx].color, background: QUALITY_LIVE[qIdx].bg }}>
             {QUALITY_LIVE[qIdx].label}
           </span>
         )}
