@@ -113,7 +113,9 @@ export interface IncState {
   managerLevel: number; // 主播等级（靠主播经验晋升：买升级+5经验、结单+2经验，解锁新升级与收益加成）
   totalUpgradesBought: number; // 累计购买升级次数（每次+5主播经验）
   lastRhythmAt?: number; // 上次喊麦整活回能时间戳（防过快连点冷却）
-  lastBellEnergyAt?: number; // 上次呼唤铃回能时间戳（冷却）
+  bellChainTier?: number; // 碰后拍铃连携当前档位：1=拍铃回+3体力，2=拍铃回+6体力（+6封顶）
+  bellChainReady?: boolean; // true=当前可拍铃领连携奖励；false=已拍过、处于待续碰窗口
+  bellChainUntil?: number; // 当前拍铃/续碰窗口截止时间戳（ms），超时断链
   unlocked: SeriesId[];
   toys: Record<string, ToyRecord>;
   decorOwned: string[];

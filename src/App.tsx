@@ -14,7 +14,7 @@ import {
   upgradeEffectInfo, checkManagerPromotions, makeOrderFromPreview, managerMult, tickQueueHeat, managerProgressToNext, upgradeCountForNextManagerLevel,
   fameProgress, fameTierInfo, FAME_PER_RARITY,
   maxEnergy, energyRegenPerSec, energyReserveForMachine, regenEnergy, seEnergyRecover, energyCostPerBag, stateYieldMult,
-  tryRhythmHit, tryBellEnergy, rhythmGainPreview,
+  tryRhythmHit, tryBellEnergy, bellChainInfo, rhythmGainPreview,
 } from './inc/engine';
 import type { IncState, SpawnResult, UpgradeKey, PairResult } from './inc/types';
 import { liveSfx } from './live/sfx';
@@ -28,6 +28,8 @@ import { DecorCelebrationFx } from './components/DecorCelebrationFx';
 import { RevealOverlay, type RevealPayload } from './live/components/RevealOverlay';
 import type { DropItem } from './live/types';
 import type { SeriesId } from './game/types';
+
+const BELL_CHAIN_TIP = '碰后拍铃连携（仅手动碰触发）：①手动碰一对后 3 秒内拍铃 → 体力 +3；②拍完 3 秒内继续手动碰一对 → 下次拍铃体力 +6（持续连携可一直吃 +6）；超 3 秒断链从 +3 重来。';
 
 interface MergeFx {
   id: number;
@@ -243,14 +245,18 @@ export function App() {
 
   const doPairSlots = useCallback((a: number, b: number, isAuto: boolean) => {
     const s = sRef.current;
-    const res = pairSlots(s, a, b, comboRef.current);
+    const res = pairSlots(s, a, b, comboRef.current, isAuto);
     if (res.ok) {
+      if (!isAuto && !(s.milestonesClaimed || []).includes('tip_bell_chain')) {
+        s.milestonesClaimed = [...(s.milestonesClaimed || []), 'tip_bell_chain'];
+        showBanner('🔔 碰后拍铃连携！3 秒内拍铃回 +3 体力，拍完继续碰下拍回 +6！', 'gold');
+      }
       playPairSuccess(res, isAuto);
       checkMilestonesSafe(s);
       commit();
     }
     return res;
-  }, [commit, playPairSuccess]);
+  }, [commit, playPairSuccess, showBanner]);
 
   const handleBuyUpgrade = useCallback((key: UpgradeKey, mode: 1 | 10 | 'max') => {
     const s = sRef.current;
@@ -675,6 +681,7 @@ export function App() {
   const overcharge = s.energy > maxE + 0.01;
   const energyPct = Math.max(0, Math.min(100, (s.energy / maxE) * 100));
   const seHeal = seEnergyRecover(s);
+  const bc = bellChainInfo(s, Date.now()); // 300ms UI tick 驱动倒计时与光圈刷新
   const curOrder = s.currentOrder;
   const summary = s.lastOrderSummary;
   const shelfGroup = getShelfSlots(s);
@@ -763,13 +770,19 @@ export function App() {
     liveSfx.unlockAudio();
     liveSfx.bell(8, true);
     triggerBellRing(false);
-    const be = tryBellEnergy(sRef.current, Date.now());
+    const s = sRef.current;
+    const be = tryBellEnergy(s, Date.now());
     if (be.ok && be.gain > 0) {
       setBellGain({ gain: be.gain, tick: Date.now() });
+      liveSfx.coin();
+      if (be.tier === 6 && Math.random() < 0.35) pushDanmaku('🔔 进阶连携拍铃 +6 体力！这手感太顺了！', true);
+      saveIncState(s);
       commit();
+    } else {
+      // 非连携窗口只敲铃响与卖萌，不白给体力（避免乱拍刷电）
+      const fun = ['叮——！铃亮起来再拍才有体力哦', '先碰一对，3 秒内再来拍铃！', '主播敲铃喊你来碰对了～'];
+      pushDanmaku(fun[Math.floor(Math.random() * fun.length)], false);
     }
-    const fun = be.ok ? [`叮——！拍铃回电 +${be.gain} 活力！`, '铃铛一响，精神回满～', '主播敲铃提提神，继续拆！'] : ['叮——！各位观众看过来！', '主播按铃卖萌中～', '老板快拆下一袋！'];
-    pushDanmaku(fun[Math.floor(Math.random() * fun.length)], true);
   };
 
   // 镜头展示架：按稀有度排序（最稀有的站顶层），分三层每层4位
@@ -1055,8 +1068,14 @@ export function App() {
           </svg>
         </button>
 
-        <button onClick={ringBellManual} data-room-bell={rd.bellId} title="拍铃回活力：敲一下立即回复少量活力（1.5 秒冷却），想多回点可点上方「🎤整活」" className="relative flex w-16 flex-col items-center justify-center rounded-xl border-2 border-[#3b2a1e] bg-white/80 py-0.5 shadow-[2px_2px_0_#3b2a1e] active:scale-95">
-        {bellGain && <motion.span key={`mb-${bellGain.tick}`} initial={{ opacity: 1, y: 2 }} animate={{ opacity: 0, y: -12 }} transition={{ duration: 0.9 }} className="pointer-events-none absolute -top-2 right-0 text-[10px] font-black text-[#1d8a5b]">+{bellGain.gain}⚡</motion.span>}
+        <button
+          onClick={ringBellManual}
+          data-room-bell={rd.bellId}
+          data-bell-chain={bc.ready ? 'ready' : bc.active ? 'wait' : 'idle'}
+          title={BELL_CHAIN_TIP}
+          className={`relative flex w-16 flex-col items-center justify-center rounded-xl border-2 border-[#3b2a1e] py-0.5 shadow-[2px_2px_0_#3b2a1e] transition active:scale-95 ${bc.ready ? 'animate-pulse bg-[#fff0b3] ring-4 ring-[#ffd84d]' : bc.active ? 'bg-[#e9f9f0]' : 'bg-white/80'}`}
+        >
+          {bellGain && <motion.span key={`mb-${bellGain.tick}`} initial={{ opacity: 1, y: 2, scale: 1.2 }} animate={{ opacity: 0, y: -16, scale: 1 }} transition={{ duration: 1.0 }} className={`pointer-events-none absolute -top-2 right-0 z-20 rounded border border-[#3b2a1e] px-1 text-[10px] font-black ${bellGain.gain >= 6 ? 'bg-[#ffd84d] text-[#7c4a03]' : 'bg-[#e9f9f0] text-[#1d8a5b]'}`}>+{bellGain.gain}⚡</motion.span>}
         <motion.div key={bellFx.tick} initial={bellFx.tick > 0 ? { scaleY: 1.2, y: -2 } : false} animate={{ scaleY: 1, y: 0 }} transition={{ type: 'spring', stiffness: 700, damping: 14 }} className="h-8 w-9">
         <svg viewBox="0 0 80 64" className="h-full w-full">
         <defs>
@@ -1073,7 +1092,14 @@ export function App() {
         <ellipse cx="40" cy="14" rx="10" ry="5" fill={rd.bell.btn} stroke="#3b2a1e" strokeWidth="2" />
         </svg>
           </motion.div>
-          <span className="text-[9px] font-black text-[#1d8a5b]">拍铃回电</span>
+          {bc.ready ? (
+            <span className="mt-0.5 rounded bg-[#ffd84d] px-1 text-[10px] font-black text-[#7c4a03]">拍+{bc.gainIfRing}⚡</span>
+          ) : bc.active ? (
+            <span className="mt-0.5 text-[9px] font-black text-[#166b46]">{bc.tier === 1 ? '碰升+6' : '碰续+6'}</span>
+          ) : (
+            <span className="mt-0.5 text-[9px] font-black text-[#6b5135]">碰后拍铃</span>
+          )}
+          {bc.active && <div className="mt-0.5 h-1 w-full overflow-hidden rounded-full bg-white"><div className={`h-full ${bc.ready ? 'bg-[#e8503a]' : 'bg-[#2cb67d]'}`} style={{ width: `${Math.max(0, Math.min(100, (bc.remainMs / 3000) * 100))}%` }} /></div>}
         </button>
 
         <div className="flex w-[76px] flex-col justify-center gap-1">
@@ -1311,7 +1337,7 @@ export function App() {
             >
               <div className="flex shrink-0 items-center gap-1 text-xs font-black">
                 <span className="rounded-lg border border-[#3b2a1e] bg-[#6ee7b7] px-1.5 py-0.5 text-[11px] text-[#3b2a1e]">🔋 活力</span>
-                <span className={`tabular ${overcharge ? 'text-[#d97706]' : lowEnergy ? 'text-[#e8503a]' : 'text-[#166b46]'}`}>
+                <span data-energy-text="true" className={`tabular ${overcharge ? 'text-[#d97706]' : lowEnergy ? 'text-[#e8503a]' : 'text-[#166b46]'}`}>
                   {Math.floor(s.energy)}/{maxE}
                 </span>
                 {overcharge && <span className="rounded bg-[#ffd84d] px-1 text-[9px] font-black text-[#7c4a03]">⚡超充</span>}
@@ -1584,8 +1610,14 @@ export function App() {
                   </button>
 
                   {/* 呼唤铃（按铃） */}
-                  <button onClick={ringBellManual} data-room-bell={rd.bellId} title="拍铃回活力：敲一下回复少量活力（1.5 秒冷却；加拆时也会自动敲铃）" className="relative flex w-full flex-col items-center rounded-xl py-0.5 transition active:scale-95">
-                    {bellGain && <motion.span key={`db-${bellGain.tick}`} initial={{ opacity: 1, y: 2 }} animate={{ opacity: 0, y: -14 }} transition={{ duration: 0.9 }} className="pointer-events-none absolute -top-1 right-0 z-10 rounded bg-[#e9f9f0] px-1 text-[10px] font-black text-[#1d8a5b]">+{bellGain.gain}⚡</motion.span>}
+                  <button
+                    onClick={ringBellManual}
+                    data-room-bell={rd.bellId}
+                    data-bell-chain={bc.ready ? 'ready' : bc.active ? 'wait' : 'idle'}
+                    title={BELL_CHAIN_TIP}
+                    className={`relative flex w-full min-w-0 max-w-full flex-col items-center rounded-xl border-2 py-1 transition active:scale-95 ${bc.ready ? 'animate-pulse border-[#b45309] bg-[#fff3c4] ring-4 ring-[#ffd84d]' : bc.active ? 'border-[#2cb67d] bg-[#e9f9f0]' : 'border-transparent bg-transparent hover:bg-white/50'}`}
+                  >
+                    {bellGain && <motion.span key={`db-${bellGain.tick}`} initial={{ opacity: 1, y: 2, scale: 1.25 }} animate={{ opacity: 0, y: -18, scale: 1 }} transition={{ duration: 1.0 }} className={`pointer-events-none absolute -top-2 right-0 z-20 rounded border border-[#3b2a1e] px-1.5 text-xs font-black ${bellGain.gain >= 6 ? 'bg-[#ffd84d] text-[#7c4a03]' : 'bg-[#e9f9f0] text-[#1d8a5b]'}`}>+{bellGain.gain}⚡</motion.span>}
                     {bellFx.showRing && (
                       <motion.div
                         key={`ring-${bellFx.tick}`}
@@ -1618,7 +1650,14 @@ export function App() {
                           <ellipse cx="40" cy="14" rx="10" ry="5" fill={rd.bell.btn} stroke="#3b2a1e" strokeWidth="2" />
                       </svg>
                     </motion.div>
-                    <span className="text-[9px] font-black text-[#1d8a5b]">呼唤铃回电</span>
+                    {bc.ready ? (
+                      <span className="mt-0.5 max-w-full whitespace-nowrap rounded-md border border-[#3b2a1e] bg-[#ffd84d] px-1 text-[9px] font-black text-[#7c4a03]">拍铃+{bc.gainIfRing}⚡</span>
+                    ) : bc.active ? (
+                      <span className="mt-0.5 whitespace-nowrap text-[9px] font-black text-[#166b46]">{bc.tier === 1 ? '续碰升+6' : '续碰保+6'}</span>
+                    ) : (
+                      <span className="whitespace-nowrap text-[9px] font-black text-[#6b5135]">呼唤铃连携</span>
+                    )}
+                    {bc.active && <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full border border-[#3b2a1e] bg-white"><div className={`h-full transition-all ${bc.ready ? 'bg-[#e8503a]' : 'bg-[#2cb67d]'}`} style={{ width: `${Math.max(0, Math.min(100, (bc.remainMs / 3000) * 100))}%` }} /></div>}
                   </button>
 
                   {/* 自动机/机械手状态小徽章（点击快捷购买升级） */}
@@ -2051,6 +2090,7 @@ export function App() {
               <p className="mt-3">1️⃣ <b>钱是怎么赚的？（一眼看懂）</b>：顾客买套餐点系列（如「拍 1 拆 8」森林货盘），你拆袋、碰对，直到<b>待拆袋清零且桌上没有同底色对子</b>就自动打包发货收钱！每单收入 = <b>套餐底金</b>（袋数 × 袋价）+ <b>碰对提成</b> + <b>人气小费</b>，小票上的「本单预计收入」会实时跳动上涨。</p>
               <p className="mt-2">2️⃣ <b>隐藏款 / 高货有什么用？（涨人气 + 大隐藏回血！）</b>：SR、离谱款、小隐藏、大隐藏拆出来会<b>自动摆上镜头展示架</b>给观众看（不占对碰位置），观众围观直接涨<b>人气值</b>：<b>小隐藏 +32、大隐藏 +180</b>（SR +3、怪款 +2）；<b>大隐藏还会直接回一大口活力</b>（把活力效率往上拉，活力越满状态效率越高）！</p>
               <p className="mt-2">🔋 <b>活力值核心经济（状态越好越赚钱！）</b>：每拆 1 袋耗活力（初始 2 点，电池升级省电）。<b>活力决定状态效率</b>（作用于每袋出货金与碰对提成，绝不卡死拆袋）：空电 50%、半桶 75%、满桶 100%、超充最高 150%！<b>🔋 电池扩容</b>（每级全店收益 +1.6% 且扩桶省电、大隐藏多回血）、<b>⚡ 极速快充</b>（每级全店收益 +1.4% 且回能更快）、<b>🍀 欧气品控</b>（大隐藏狂掉、回血与人气一起飞）三线联动养活力！</p>
+              <p className="mt-2">🔔 <b>碰后拍铃连携（手动操作回体力，不用干等！）</b>：手动碰一对后铃会亮 3 秒——这 3 秒内<b>拍铃回 +3 体力</b>；拍完后 3 秒内<b>继续手动碰一对</b>，下一次拍铃就升为<b> +6 体力</b>（一直接上可一直保持 +6）！超过 3 秒没接上断链重算，机械手自动碰不触发。</p>
               <p className="mt-2">3️⃣ <b>人气值管什么？（单量 + 单质量！）</b>：人气升到新档位会实实在在改变后面的订单——<b>单量</b>：排队顾客从 3 人涨到 6 人、交接速度加快、每单加购袋上限变高；<b>单的质量</b>：逐步解锁 <b>17 袋加量 → 淘汰 6 袋小穷单 → 30 袋豪单 → 45 袋端箱</b>，而且每升一档都直接加<b>平台订单分成倍率</b>（顶栏人气条「分成 ×N」），人气越高每单越值钱！看小票上方「🔥 人气条」就知道下一档解锁什么。</p>
               <p className="mt-2">4️⃣ <b>核心循环：碰一对，加拆 1 袋！</b>只有<b>同衬卡底色</b>的两只才能碰（拖一起或点两只），碰一对立刻<b>加拆 1 袋</b>回队列；拆中客人许愿色也 <b>+1 袋</b>、桌面碰光「清台」<b>+3 袋</b>（都受每单「加袋上限」封顶，人气越高上限越宽）。</p>
               <p className="mt-2">5️⃣ <b>牌型与放置</b>：同底色同款公仔提成 <b>×1.6</b>；横/竖/斜连续 3 格同底色触发<b>三连大满贯</b>（一次消 3 只、<b>加拆 2 袋</b>、高倍提成还加小费）。买「配对机械手」自动碰对，买「自动拆袋机」自动拆袋，轻松挂机！</p>
@@ -2122,7 +2162,7 @@ export function App() {
         } else if (tutorialStep === 4) {
           guideMap[4] = { title: '买升级晋升主播', body: '左栏升级工坊开张啦！点这里买下【配对机械手】帮你自动碰对。左栏主播等级靠买升级与结单涨经验晋升，能解锁更多系统！', targetSelector: '[data-tut-buy-pairer]', placement: 'right' };
         } else {
-          guideMap[5] = { title: '', body: '上岗成功！①活力低点上方「🎤整活」玩喊麦回血（拍铃也回电），不用干等；②高货涨人气拿高分成；③每袋有出货金，碰同色提成更高！', placement: 'center', showNextButton: true, nextLabel: '开始正式营业！' };
+          guideMap[5] = { title: '', body: '上岗成功！①活力低点「🎤整活」回血，或「碰一对→3秒内拍铃」拿 +3/+6 体力；②高货涨人气拿高分成；③每袋有出货金，碰同色提成更高！', placement: 'center', showNextButton: true, nextLabel: '开始正式营业！' };
         }
         const gv = guideMap[tutorialStep] || guideMap[5];
         return (

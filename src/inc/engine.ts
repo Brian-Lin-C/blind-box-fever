@@ -210,7 +210,6 @@ export function stateYieldMult(s: IncState): number {
 }
 // ================= 手动回血：喊麦整活节奏小游戏 & 呼唤铃微回能（只回普通桶不灌超充，纯挂机/离线不受影响） =================
 export const RHYTHM_COOLDOWN_MS = 450;
-export const BELL_ENERGY_COOLDOWN_MS = 1500;
 export const RHYTHM_ZONES = { perfectStart: 0.42, perfectEnd: 0.58, goodStart: 0.28, goodEnd: 0.72 } as const;
 
 /** 整活各档基础回能预览（小桶前期回能占比高解决硬等；大桶后期占比低不抢电池/快充升级价值） */
@@ -249,19 +248,54 @@ export function tryRhythmHit(s: IncState, pos: number, now = Date.now(), combo =
   return { ok: true, gain: Math.round((s.energy - before) * 100) / 100, grade, combo: nextCombo };
 }
 
-export function bellEnergyGain(s: IncState): number { return Math.round((1.2 + maxEnergy(s) * 0.012) * 10) / 10; }
-/** 呼唤铃微回能：拍铃顺手回一点状态（1.5 秒冷却，不超过桶容） */
-export function tryBellEnergy(s: IncState, now = Date.now()): { ok: boolean; gain: number } {
-  regenEnergy(s, now);
-  if (now - (s.lastBellEnergyAt || 0) < BELL_ENERGY_COOLDOWN_MS - 1e-6) return { ok: false, gain: 0 };
-  const cap = maxEnergy(s);
-  if (s.energy >= cap - 0.01) return { ok: false, gain: 0 };
-  s.lastBellEnergyAt = now;
-  const before = s.energy;
-  s.energy = Math.round(Math.min(cap, s.energy + bellEnergyGain(s)) * 100) / 100;
-  s.lastEnergyAt = now;
-  return { ok: true, gain: Math.round((s.energy - before) * 100) / 100 };
+export const BELL_CHAIN_WINDOW_MS = 3000; // 拍铃窗与续碰窗各 3 秒
+export const BELL_CHAIN_GAIN_1 = 3; // 碰后 3 秒内拍铃回 +3 体力
+export const BELL_CHAIN_GAIN_2 = 6; // 拍后继续手动碰升档后拍铃回 +6 体力（+6 封顶）
+
+/** 当前碰后拍铃连携快照（纯读取，超时视为未激活） */
+export function bellChainInfo(s: IncState, now = Date.now()): { active: boolean; ready: boolean; tier: 1 | 2; remainMs: number; gainIfRing: number } {
+  const active = !!(s.bellChainUntil && now <= s.bellChainUntil);
+  const tier: 1 | 2 = (s.bellChainTier || 1) >= 2 ? 2 : 1;
+  return {
+    active,
+    ready: active && !!s.bellChainReady,
+    tier,
+    remainMs: active ? Math.max(0, (s.bellChainUntil || 0) - now) : 0,
+    gainIfRing: tier === 2 ? BELL_CHAIN_GAIN_2 : BELL_CHAIN_GAIN_1,
+  };
 }
+
+/** 玩家手动碰对成功时推进连携（机械手自动碰 byArm=true 不调用，保证挂机不刷拍铃体力） */
+export function advanceBellChainOnPair(s: IncState, now = Date.now()): void {
+  const st = bellChainInfo(s, now);
+  if (!st.active) {
+    s.bellChainTier = 1; s.bellChainReady = true;
+  } else if (!st.ready) {
+    // 上一轮拍铃后 3 秒内继续手动碰：奖励档位升为 +6（已是 +6 保持 +6）并重新点亮 3 秒拍铃窗
+    s.bellChainTier = 2; s.bellChainReady = true;
+  } else {
+    // 铃已亮还没拍又碰了一对：只刷新 3 秒时间窗，保持当前档位
+    s.bellChainReady = true;
+  }
+  s.bellChainUntil = now + BELL_CHAIN_WINDOW_MS;
+}
+
+/** 呼唤铃连携拍铃：只在「碰后拍铃窗」内拍铃才回体力（+3 / +6，只回普通桶）；拍后进入 3 秒续碰窗，非窗口乱拍不回体力 */
+export function tryBellEnergy(s: IncState, now = Date.now()): { ok: boolean; gain: number; tier: number } {
+  regenEnergy(s, now);
+  const st = bellChainInfo(s, now);
+  if (!st.ready) return { ok: false, gain: 0, tier: 0 };
+  const gain = st.gainIfRing; // +3 或 +6
+  const cap = maxEnergy(s);
+  const before = s.energy;
+  s.energy = Math.round(Math.min(cap, s.energy + gain) * 100) / 100;
+  s.lastEnergyAt = now;
+  // 拍完后进入「待续碰」3 秒窗口：玩家继续手动碰一对即可升 +6 / 保持 +6
+  s.bellChainReady = false;
+  s.bellChainUntil = now + BELL_CHAIN_WINDOW_MS;
+  return { ok: true, gain: Math.round((s.energy - before) * 100) / 100, tier: gain };
+}
+
 
 export function queuePreviewCap(s: IncState): number { return fameTierInfo(s).queueCap; }
 
@@ -1184,6 +1218,8 @@ export function pairSlots(s: IncState, slotA: number, slotB: number, combo = 0, 
   } else {
     s.pairCount++;
   }
+
+  if (!byArm) advanceBellChainOnPair(s, Date.now()); // 手动碰对触发碰后拍铃连携（机械手不触发）
 
   return {
     ok: true, kind, slotA, slotB, slotC, idA: a.id, idB: b.id, idC, name: a.name, color: a.color,
