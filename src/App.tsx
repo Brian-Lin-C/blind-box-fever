@@ -59,6 +59,7 @@ export function App() {
     setState({ ...sRef.current, board: [...sRef.current.board], currentOrder: sRef.current.currentOrder ? { ...sRef.current.currentOrder } : null });
   }, []);
   const lastPassiveFlushRef = useRef(0); // 被动数值（活力/店租/热度）的 UI 刷新节流时间戳
+  const wasModalOpenRef = useRef(false); // 弹窗期间暂停被动 UI 刷新，关弹窗后一次性补齐
 
   const [offlineReport, setOfflineReport] = useState<{ seconds: number; gain: number } | null>(() => (window as unknown as { __offInit?: { seconds: number; gain: number } }).__offInit || null);
   const [buyMode, setBuyMode] = useState<1 | 10 | 'max'>(1);
@@ -70,6 +71,16 @@ export function App() {
   useEffect(() => () => { if (decorBurstTimerRef.current) window.clearTimeout(decorBurstTimerRef.current); }, []);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [inspectId, setInspectId] = useState<string | null>(null);
+  const [inspectList, setInspectList] = useState<string[] | undefined>(undefined);
+  const closeInspect = useCallback(() => setInspectId(null), []);
+  const handleDexInspect = useCallback((id: string, ids?: string[]) => {
+    setInspectList(ids);
+    setInspectId(id);
+  }, []);
+  const openSingleInspect = useCallback((id: string, ids?: string[]) => {
+    setInspectList(ids && ids.length > 1 ? ids : undefined);
+    setInspectId(id);
+  }, []);
   const [reveal, setReveal] = useState<RevealPayload | null>(null);
   const [showRoute, setShowRoute] = useState(false);
 
@@ -535,9 +546,13 @@ export function App() {
         dirty = true;
       }
 
-      // 性能优化：主动操作（开袋/碰对/开单结单）立即刷新零延迟；纯被动数值（活力回复/店租/队列热度）节流到约 6Hz 刷新
+      // 性能优化：主动操作（开袋/碰对/购买/结单）直接 commit 零延迟；纯被动数值（活力回复/店租/队列热度）节流到约 6Hz；
+      // 弹窗（图鉴/大图/商店等）打开期间底层全树不做被动刷新，关弹窗瞬间一次性补齐（数值底层照常累计）
       const structuralChanged = s.currentOrder !== ordRefBefore || s.lifetimeBags !== bagsBefore || s.pairCount !== pairsBefore || s.ordersDone !== doneBefore;
-      if (structuralChanged || (dirty && nowPerf - lastPassiveFlushRef.current >= 160)) {
+      const modalNow = modalOpenRef.current;
+      const justClosedModal = wasModalOpenRef.current && !modalNow;
+      wasModalOpenRef.current = modalNow;
+      if (structuralChanged || (dirty && (justClosedModal || (!modalNow && nowPerf - lastPassiveFlushRef.current >= 160)))) {
         lastPassiveFlushRef.current = nowPerf;
         commit();
         setDisplayCash((prev) => {
@@ -547,9 +562,9 @@ export function App() {
         });
       }
     }, 50);
-    // 300ms UI 辅助 tick 仅在「引导进行中」或「拍铃倒计时进行中」才触发，纯挂机不再空转全树渲染
+    // 300ms UI 辅助 tick 仅在「引导进行中」或「拍铃倒计时进行中」且没有弹窗遮挡时触发
     const uiTick = window.setInterval(() => {
-      if (!sRef.current.tutorialDone || (sRef.current.bellChainUntil || 0) > Date.now()) forceTick((n) => n + 1);
+      if (!modalOpenRef.current && (!sRef.current.tutorialDone || (sRef.current.bellChainUntil || 0) > Date.now())) forceTick((n) => n + 1);
     }, 300);
     return () => { window.clearInterval(timer); window.clearInterval(uiTick); };
   }, [commit, handleSpawnVisual, manualSpawnOne, playPairSuccess, showBanner]);
@@ -1066,7 +1081,7 @@ export function App() {
         layout
         initial={{ scale: 0.3, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
-        onClick={() => setInspectId(p.id)}
+        onClick={() => openSingleInspect(p.id, sortedShowcase.map((x) => x.id))}
         title={`${p.name}（${p.rarity}）高货展示，点击看大图`}
         className={`relative flex h-full w-full flex-col items-center justify-center overflow-hidden rounded-md border ${p.rarity === 'SE' ? 'border-[#eab308] bg-[#fef9c3]' : p.rarity === 'SP' ? 'border-[#f472b6] bg-[#fce7f3]' : p.rarity === 'SR' ? 'border-[#c084fc] bg-[#f3e8ff]' : 'border-[#e879f9] bg-[#fdf4ff]'}`}
       >
@@ -1786,7 +1801,7 @@ export function App() {
                                       initial={{ scale: 0.2, opacity: 0, y: -14 }}
                                       animate={{ scale: 1, opacity: 1, y: 0 }}
                                       transition={{ type: 'spring', stiffness: 460, damping: 22 }}
-                                      onClick={() => setInspectId(p.id)}
+                                      onClick={() => openSingleInspect(p.id, sortedShowcase.map((x) => x.id))}
                                       title={`${p.name}（${p.rarity}）摆在镜头前展示，点击看大图`}
                                       className={`relative flex h-full w-full flex-col items-center justify-center overflow-hidden rounded-md border ${p.rarity === 'SE' ? 'border-[#eab308] bg-gradient-to-b from-[#fef9c3] to-[#fde68a]/80' : p.rarity === 'SP' ? 'border-[#f472b6] bg-gradient-to-b from-[#fce7f3] to-[#fbcfe8]/80' : p.rarity === 'SR' ? 'border-[#c084fc] bg-[#f3e8ff]/80' : 'border-[#e879f9] bg-[#fdf4ff]/80'}`}
                                     >
@@ -1941,7 +1956,7 @@ export function App() {
               {Array.from({ length: 4 }).map((_, i) => {
                 const it = shelfGroup.items[i];
                 return it ? (
-                  <button key={i} onClick={() => setInspectId(it.id)} className="sticker-tag flex h-12 items-center justify-center rounded-xl bg-[#f6efe3] hover:-translate-y-0.5 transition" title="点击查看大图（私藏展柜永久收租）">
+                  <button key={i} onClick={() => openSingleInspect(it.id, shelfGroup.items.map((x) => x.id))} className="sticker-tag flex h-12 items-center justify-center rounded-xl bg-[#f6efe3] hover:-translate-y-0.5 transition" title="点击查看大图（私藏展柜永久收租）">
                     <img src={incThumbUrl(it.id)} alt="" className="h-9 w-9 object-contain drop-shadow-sm" decoding="async" />
                   </button>
                 ) : <div key={i} className="flex h-12 items-center justify-center rounded-xl border-2 border-dashed border-[#d6c3a3] text-[10px] text-[#b3a086]">空</div>;
@@ -1999,8 +2014,8 @@ export function App() {
 
       {/* 弹窗层：同步挂载/卸载（不用 AnimatePresence 等退场动画，关闭立即物理移除 DOM，杜绝隐形遮罩拦截点击） */}
       <>
-        {dexOpen && <DexModal key="dex" state={s} initialMode={dexOpen} suspended={inspectId !== null} onClose={() => setDexOpen(null)} onInspect={(id) => setInspectId(id)} />}
-        {inspectId && <InspectModal key={`ins-${inspectId}`} itemId={inspectId} state={s} onClose={() => setInspectId(null)} />}
+        {dexOpen && <DexModal key="dex" state={s} initialMode={dexOpen} suspended={inspectId !== null} onClose={() => setDexOpen(null)} onInspect={handleDexInspect} />}
+        {inspectId && <InspectModal itemId={inspectId} state={s} ids={inspectList} onSelect={setInspectId} onClose={closeInspect} />}
         {decorOpen && (
         <RoomDecorModal
         key="room-decor"
@@ -2026,7 +2041,7 @@ export function App() {
         }}
         />
         )}
-        {reveal && <RevealOverlay key="rev" payload={reveal} suspended={inspectId !== null} onClose={() => setReveal(null)} onInspect={(id) => setInspectId(id)} />}
+        {reveal && <RevealOverlay key="rev" payload={reveal} suspended={inspectId !== null} onClose={() => setReveal(null)} onInspect={(id) => openSingleInspect(id)} />}
 
         {/* 货盘授权与接单偏好弹窗 */}
         {shopOpen && (

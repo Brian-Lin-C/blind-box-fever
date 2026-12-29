@@ -291,3 +291,11 @@ input, button { font-family: inherit; }
 button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
 .mobile-hold-btn { touch-action: none !important; }
 .min-h-dvh-safe { min-height: 100dvh; }
+
+/* 图鉴大图详情盖在图鉴上时：暂停底层光环等 CSS 动画并去掉重复的毛玻璃模糊，降低 GPU 占用 */
+.dex-suspended { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+.dex-suspended .dex-grid-wrap *,
+.dex-suspended .dex-grid-wrap *::before,
+.dex-suspended .dex-grid-wrap *::after {
+  animation-play-state: paused !important;
+}

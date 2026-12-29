@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { motion } from 'framer-motion';
-import { Minus, Plus, X, Sparkles } from 'lucide-react';
+import { Minus, Plus, X, Sparkles, ChevronLeft, ChevronRight } from 'lucide-react';
 import { HiddenAura } from '../../components/HiddenAura';
 import { TOY_MAP, SERIES_MAP } from '../../game/data';
 import { QUALITY_LIVE, RARITY_INFO_LIVE, RARITY_SELL_MULT, MEME_MAP, MEME_GROUP_INFO, itemImageUrl, formatGold, LIVE_SERIES_MAP } from '../data';
@@ -10,8 +10,10 @@ import type { ToyRecord } from '../types';
 export const InspectModal: React.FC<{
   itemId: string;
   state: { toys: Record<string, ToyRecord> };
+  ids?: string[];
+  onSelect?: (id: string) => void;
   onClose: () => void;
-}> = ({ itemId, state, onClose }) => {
+}> = ({ itemId, state, ids, onSelect, onClose }) => {
   const [zoom, setZoom] = useState(1);
   const rec = state.toys[itemId];
   const owned = (rec?.copies ?? 0) > 0;
@@ -19,10 +21,36 @@ export const InspectModal: React.FC<{
   const meme = MEME_MAP[itemId];
   const toy = TOY_MAP[itemId];
 
+  const idx = ids && ids.length > 1 ? ids.indexOf(itemId) : -1;
+  const prevId = idx >= 0 ? ids![(idx - 1 + ids!.length) % ids!.length] : null;
+  const nextId = idx >= 0 ? ids![(idx + 1) % ids!.length] : null;
+
   useEffect(() => { setZoom(1); }, [itemId]);
+
+  // 空闲预取相邻大图原图，左右连翻不用等加载
+  useEffect(() => {
+    const preload = (pid: string | null) => {
+      if (!pid) return;
+      const im = new Image();
+      im.decoding = 'async';
+      im.src = itemImageUrl(pid);
+    };
+    preload(prevId);
+    preload(nextId);
+  }, [prevId, nextId]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.code === 'ArrowLeft' && prevId && onSelect) {
+        e.preventDefault(); e.stopPropagation();
+        onSelect(prevId);
+        return;
+      }
+      if (e.code === 'ArrowRight' && nextId && onSelect) {
+        e.preventDefault(); e.stopPropagation();
+        onSelect(nextId);
+        return;
+      }
       if (e.code === 'Escape' || e.code === 'Space') {
         e.preventDefault(); e.stopPropagation();
         if (e.code === 'Escape' && !e.repeat) onClose();
@@ -30,7 +58,7 @@ export const InspectModal: React.FC<{
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [onClose]);
+  }, [onClose, prevId, nextId, onSelect]);
 
   const isSE = toy?.rarity === 'SE';
   const isSP = toy?.rarity === 'SP';
@@ -54,6 +82,9 @@ export const InspectModal: React.FC<{
         <button onClick={() => setZoom((z) => Math.min(2.4, +(z + 0.2).toFixed(2)))} className="sticker-btn flex h-9 w-9 items-center justify-center rounded-xl" title="放大">
           <Plus className="h-4 w-4" />
         </button>
+        {idx >= 0 && ids && (
+          <span data-inspect-counter className="ml-1 rounded-lg bg-[#fff4cc] px-2 py-1 text-xs font-black tabular text-[#3b2a1e]">{idx + 1}/{ids.length}</span>
+        )}
         <div className="mx-1 h-6 w-px bg-[#3b2a1e]/20" />
         <button onClick={onClose} className="sticker-btn-coral flex h-9 w-9 items-center justify-center rounded-xl" title="关闭">
           <X className="h-5 w-5" />
@@ -62,6 +93,26 @@ export const InspectModal: React.FC<{
 
       <div className="flex w-full max-w-5xl flex-col items-center gap-3 sm:gap-6 px-2 sm:px-6 pt-14 lg:flex-row lg:justify-center">
         <div className="relative flex h-[34dvh] sm:h-[46vh] lg:h-[60vh] w-full max-w-[540px] items-center justify-center sm:h-[60vh]">
+          {prevId && onSelect && (
+            <button
+              onClick={(e) => { e.stopPropagation(); onSelect(prevId); }}
+              title="上一只（←）"
+              data-inspect-prev="true"
+              className="sticker-btn absolute left-1 sm:-left-2 top-1/2 z-20 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-xl"
+            >
+              <ChevronLeft className="h-6 w-6" />
+            </button>
+          )}
+          {nextId && onSelect && (
+            <button
+              onClick={(e) => { e.stopPropagation(); onSelect(nextId); }}
+              title="下一只（→）"
+              data-inspect-next="true"
+              className="sticker-btn absolute right-1 sm:-right-2 top-1/2 z-20 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-xl"
+            >
+              <ChevronRight className="h-6 w-6" />
+            </button>
+          )}
           <div className="pointer-events-none absolute inset-4 rounded-[50%] bg-[radial-gradient(ellipse_at_center,#fffdf8_0%,rgba(255,253,248,0.5)_55%,transparent_78%)]" />
           {toy && (isSE || isSP) && <div className="pointer-events-none absolute inset-0"><HiddenAura variant={isSE ? 'se' : 'sp'} /></div>}
           {meme && <div className="pointer-events-none absolute h-3/4 w-3/4 rounded-[50%] bg-white/40 blur-2xl" />}
@@ -91,7 +142,7 @@ export const InspectModal: React.FC<{
             )}
           </div>
 
-          <h2 className="mt-3 text-3xl font-black">{toy?.name || meme?.name}</h2>
+          <h2 data-inspect-name={toy?.name || meme?.name || itemId} className="mt-3 text-3xl font-black">{toy?.name || meme?.name}</h2>
 
           <div className="mt-5 space-y-2.5">
             <div className="flex items-center justify-between rounded-2xl border-2 border-[#3b2a1e] bg-white px-4 py-2.5">
@@ -120,7 +171,7 @@ export const InspectModal: React.FC<{
             <span>{owned ? '开到过就会点亮图鉴' : '拆到这只即可点亮图鉴'}</span>
             {owned && !meme && toy && <span>参考价值 ¥{formatGold(LIVE_SERIES_MAP[toy.series].packPrice * (RARITY_SELL_MULT[toy.rarity] ?? 0.05) * QUALITY_LIVE[qIdx].mult)}</span>}
           </div>
-          <p className="mt-3 flex items-center gap-1 text-[11px] font-bold text-[#8c7a63]"><Sparkles className="h-3 w-3" /> 滚轮缩放欣赏 · Esc 或点空白处关闭</p>
+          <p className="mt-3 flex items-center gap-1 text-[11px] font-bold text-[#8c7a63]"><Sparkles className="h-3 w-3" /> {prevId ? '← → 连翻 · ' : ''}滚轮缩放欣赏 · Esc 或点空白处关闭</p>
         </div>
       </div>
     </motion.div>,
