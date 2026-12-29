@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { motion } from 'framer-motion';
+import { motion, type PanInfo } from 'framer-motion';
 import { Minus, Plus, X, Sparkles, ChevronLeft, ChevronRight } from 'lucide-react';
 import { HiddenAura } from '../../components/HiddenAura';
 import { TOY_MAP, SERIES_MAP } from '../../game/data';
@@ -24,6 +24,24 @@ export const InspectModal: React.FC<{
   const idx = ids && ids.length > 1 ? ids.indexOf(itemId) : -1;
   const prevId = idx >= 0 ? ids![(idx - 1 + ids!.length) % ids!.length] : null;
   const nextId = idx >= 0 ? ids![(idx + 1) % ids!.length] : null;
+  const canSwipe = Boolean(prevId && nextId && onSelect && zoom <= 1.02);
+  const swipeStartRef = useRef<{ x: number; t: number } | null>(null);
+
+  const handleSwipeEnd = (_: unknown, info: PanInfo) => {
+    if (!canSwipe || !onSelect) return;
+    const start = swipeStartRef.current;
+    const dx = info.offset.x;
+    // 用 pointerdown → pointerup 的真实位移和精确耗时计算平均速度，不受 rAF 采样稀疏影响
+    const elapsedSec = start ? Math.max(0.016, (performance.now() - start.t) / 1000) : 0;
+    const totalDx = start ? info.point.x - start.x : dx;
+    const avgVx = elapsedSec > 0 ? totalDx / elapsedSec : 0;
+    // 位移 ≥48px，或短促快滑（位移 ≥22px 且平均速度 ≥300px/s，慢拖一般 <80px/s 不会误触）即切换，否则回弹归位
+    if (dx <= -48 || (totalDx <= -22 && avgVx <= -300)) {
+      if (nextId) onSelect(nextId);
+    } else if (dx >= 48 || (totalDx >= 22 && avgVx >= 300)) {
+      if (prevId) onSelect(prevId);
+    }
+  };
 
   useEffect(() => { setZoom(1); }, [itemId]);
 
@@ -124,8 +142,15 @@ export const InspectModal: React.FC<{
             src={itemImageUrl(itemId)}
             alt={toy?.name || meme?.name || itemId}
             draggable={false}
-            className={`relative z-10 max-h-full max-w-full object-contain transition-transform duration-150 ${owned ? '' : 'opacity-90 grayscale'}`}
-            style={{ filter: 'drop-shadow(0 18px 16px rgba(59,42,30,0.25))' }}
+            drag={canSwipe ? 'x' : false}
+            dragConstraints={{ left: 0, right: 0 }}
+            dragElastic={0.55}
+            dragTransition={{ bounceStiffness: 420, bounceDamping: 30 }}
+            onPointerDown={(e) => { swipeStartRef.current = { x: e.clientX, t: performance.now() }; }}
+            onDragEnd={handleSwipeEnd}
+            data-inspect-swipe="true"
+            className={`relative z-10 max-h-full max-w-full object-contain select-none ${canSwipe ? 'cursor-grab active:cursor-grabbing' : ''} ${owned ? '' : 'opacity-90 grayscale'}`}
+            style={{ filter: 'drop-shadow(0 18px 16px rgba(59,42,30,0.25))', touchAction: canSwipe ? 'pan-y' : undefined }}
           />
           {!owned && <span className="sticker-tag absolute bottom-2 rounded-full bg-white px-3 py-1 text-xs font-black text-[#7d6b58]">尚未收录 · 预览款式</span>}
         </div>
@@ -171,7 +196,7 @@ export const InspectModal: React.FC<{
             <span>{owned ? '开到过就会点亮图鉴' : '拆到这只即可点亮图鉴'}</span>
             {owned && !meme && toy && <span>参考价值 ¥{formatGold(LIVE_SERIES_MAP[toy.series].packPrice * (RARITY_SELL_MULT[toy.rarity] ?? 0.05) * QUALITY_LIVE[qIdx].mult)}</span>}
           </div>
-          <p className="mt-3 flex items-center gap-1 text-[11px] font-bold text-[#8c7a63]"><Sparkles className="h-3 w-3" /> {prevId ? '← → 连翻 · ' : ''}滚轮缩放欣赏 · Esc 或点空白处关闭</p>
+          <p className="mt-3 flex items-center gap-1 text-[11px] font-bold text-[#8c7a63]"><Sparkles className="h-3 w-3" /> {prevId ? '左右滑图/箭头连翻 · ' : ''}缩放欣赏 · Esc 关闭</p>
         </div>
       </div>
     </motion.div>,
