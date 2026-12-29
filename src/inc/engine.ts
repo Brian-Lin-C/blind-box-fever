@@ -266,36 +266,42 @@ export function bellChainInfo(s: IncState, now = Date.now()): { active: boolean;
 }
 
 /** 玩家手动碰对成功时推进连携（机械手自动碰 byArm=true 不调用，保证挂机不刷拍铃体力） */
+/** 玩家手动碰对成功时推进连携（仅手动碰触发！窗口内再碰才延时；拍铃本身绝不延时） */
 export function advanceBellChainOnPair(s: IncState, now = Date.now()): void {
   const st = bellChainInfo(s, now);
   if (!st.active) {
-    s.bellChainTier = 1; s.bellChainReady = true;
+    s.bellChainTier = 1; // 无窗口或超时断链：从 +3 档重新开启 3 秒窗
   } else if (!st.ready) {
-    // 上一轮拍铃后 3 秒内继续手动碰：奖励档位升为 +6（已是 +6 保持 +6）并重新点亮 3 秒拍铃窗
-    s.bellChainTier = 2; s.bellChainReady = true;
-  } else {
-    // 铃已亮还没拍又碰了一对：只刷新 3 秒时间窗，保持当前档位
-    s.bellChainReady = true;
+    s.bellChainTier = 2; // 本窗已拍过铃且仍在原窗内再手动碰：才延时并升 +6（已 +6 保持 +6）
   }
+  s.bellChainReady = true;
   s.bellChainUntil = now + BELL_CHAIN_WINDOW_MS;
 }
 
-/** 呼唤铃连携拍铃：只在「碰后拍铃窗」内拍铃才回体力（+3 / +6，只回普通桶）；拍后进入 3 秒续碰窗，非窗口乱拍不回体力 */
+/** 呼唤铃连携拍铃：只在窗口内且本窗未拍过时回体力（+3 或 +6，只回普通桶）；拍后不延时（bellChainUntil 保持不变） */
 export function tryBellEnergy(s: IncState, now = Date.now()): { ok: boolean; gain: number; tier: number } {
   regenEnergy(s, now);
   const st = bellChainInfo(s, now);
   if (!st.ready) return { ok: false, gain: 0, tier: 0 };
-  const gain = st.gainIfRing; // +3 或 +6
+  const gain = st.gainIfRing;
   const cap = maxEnergy(s);
   const before = s.energy;
   s.energy = Math.round(Math.min(cap, s.energy + gain) * 100) / 100;
   s.lastEnergyAt = now;
-  // 拍完后进入「待续碰」3 秒窗口：玩家继续手动碰一对即可升 +6 / 保持 +6
+  // 关键规则：拍铃后只标记本窗已拍，绝不修改 bellChainUntil（不再延时）
   s.bellChainReady = false;
-  s.bellChainUntil = now + BELL_CHAIN_WINDOW_MS;
+  s.bellChainLastGainAt = now;
   return { ok: true, gain: Math.round((s.energy - before) * 100) / 100, tier: gain };
 }
 
+/** 新手引导拍铃练习专用：若当前铃未处于可拍状态则点亮一个满 3 秒 +3 练习窗，保证新手不因手慢错过窗口而卡死引导 */
+export function ensureBellChainForTutorial(s: IncState, now = Date.now()): void {
+  if (!bellChainInfo(s, now).ready) {
+    s.bellChainTier = 1;
+    s.bellChainReady = true;
+    s.bellChainUntil = now + BELL_CHAIN_WINDOW_MS;
+  }
+}
 
 export function queuePreviewCap(s: IncState): number { return fameTierInfo(s).queueCap; }
 

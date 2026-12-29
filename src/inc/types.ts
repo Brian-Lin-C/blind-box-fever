@@ -114,8 +114,9 @@ export interface IncState {
   totalUpgradesBought: number; // 累计购买升级次数（每次+5主播经验）
   lastRhythmAt?: number; // 上次喊麦整活回能时间戳（防过快连点冷却）
   bellChainTier?: number; // 碰后拍铃连携当前档位：1=拍铃回+3体力，2=拍铃回+6体力（+6封顶）
-  bellChainReady?: boolean; // true=当前可拍铃领连携奖励；false=已拍过、处于待续碰窗口
-  bellChainUntil?: number; // 当前拍铃/续碰窗口截止时间戳（ms），超时断链
+  bellChainReady?: boolean; // true=本拍铃窗尚未拍铃可拍；false=本窗已拍过铃（拍铃不延时，须在原窗内再碰才延时升档）
+  bellChainUntil?: number; // 拍铃窗口截止时间戳（ms）：仅由「手动碰对」刷新设定，拍铃绝不修改它（拍铃不延时）！
+  bellChainLastGainAt?: number; // 最近一次连携拍铃成功时间戳（供引导判断玩家已实操拍中）
   unlocked: SeriesId[];
   toys: Record<string, ToyRecord>;
   decorOwned: string[];

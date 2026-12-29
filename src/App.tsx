@@ -14,7 +14,7 @@ import {
   upgradeEffectInfo, checkManagerPromotions, makeOrderFromPreview, managerMult, tickQueueHeat, managerProgressToNext, upgradeCountForNextManagerLevel,
   fameProgress, fameTierInfo, FAME_PER_RARITY,
   maxEnergy, energyRegenPerSec, energyReserveForMachine, regenEnergy, seEnergyRecover, energyCostPerBag, stateYieldMult,
-  tryRhythmHit, tryBellEnergy, bellChainInfo, rhythmGainPreview,
+  tryRhythmHit, tryBellEnergy, bellChainInfo, ensureBellChainForTutorial, rhythmGainPreview,
 } from './inc/engine';
 import type { IncState, SpawnResult, UpgradeKey, PairResult } from './inc/types';
 import { liveSfx } from './live/sfx';
@@ -29,7 +29,7 @@ import { RevealOverlay, type RevealPayload } from './live/components/RevealOverl
 import type { DropItem } from './live/types';
 import type { SeriesId } from './game/types';
 
-const BELL_CHAIN_TIP = '碰后拍铃连携（仅手动碰触发）：①手动碰一对后 3 秒内拍铃 → 体力 +3；②拍完 3 秒内继续手动碰一对 → 下次拍铃体力 +6（持续连携可一直吃 +6）；超 3 秒断链从 +3 重来。';
+const BELL_CHAIN_TIP = '碰后拍铃连携（仅手动碰触发）：①碰一对后 3 秒内拍铃 → 体力 +3（拍铃不延时，本窗只能拍一次）；②在原 3 秒窗内再手动碰一对 → 才重新延时 3 秒且下一拍升 +6（后续同理）！超 3 秒未再碰则断链从 +3 重来。';
 
 interface MergeFx {
   id: number;
@@ -108,7 +108,7 @@ export function App() {
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
-  const tutBaseRef = useRef({ pairCount: 0, ordersDone: 0 });
+  const tutBaseRef = useRef({ pairCount: 0, ordersDone: 0, bellGainAt: 0 });
 
   const startTutorial = useCallback(() => {
     const s = sRef.current;
@@ -125,7 +125,7 @@ export function App() {
     s.energy = maxEnergy(s);
     s.lastEnergyAt = Date.now();
     s.tutorialDone = false;
-    tutBaseRef.current = { pairCount: s.pairCount, ordersDone: s.ordersDone };
+    tutBaseRef.current = { pairCount: s.pairCount, ordersDone: s.ordersDone, bellGainAt: s.bellChainLastGainAt || 0 };
     setDexOpen(null); setShopOpen(false); setDecorOpen(false); setSettingsOpen(false); setInspectId(null); setShowRoute(false); setBranchOpen(false);
     setTutorialStep(0);
     saveIncState(s);
@@ -247,9 +247,9 @@ export function App() {
     const s = sRef.current;
     const res = pairSlots(s, a, b, comboRef.current, isAuto);
     if (res.ok) {
-      if (!isAuto && !(s.milestonesClaimed || []).includes('tip_bell_chain')) {
+      if (!isAuto && s.tutorialDone && !(s.milestonesClaimed || []).includes('tip_bell_chain')) {
         s.milestonesClaimed = [...(s.milestonesClaimed || []), 'tip_bell_chain'];
-        showBanner('🔔 碰后拍铃连携！3 秒内拍铃回 +3 体力，拍完继续碰下拍回 +6！', 'gold');
+        showBanner('🔔 新连携：碰后 3 秒内拍铃回 +3（不延时），原窗内再碰一对才延时升 +6！', 'gold');
       }
       playPairSuccess(res, isAuto);
       checkMilestonesSafe(s);
@@ -378,7 +378,7 @@ export function App() {
     return res.placed || !!res.onShowcase;
   }, [commit, handleSpawnVisual, pushFloat]);
 
-  // 引导进度自动推进（按玩家真实操作状态驱动，绝不卡死）
+  // 引导进度自动推进（7 步：拆袋 -> 碰对 -> 实操拍铃连携 -> 高货人气 -> 首单发货 -> 买机械手 -> 毕业总结；绝不卡死）
   useEffect(() => {
     const s = state;
     if (s.tutorialDone) return;
@@ -389,19 +389,30 @@ export function App() {
       }
     } else if (tutorialStep === 1) {
       if (s.pairCount > tutBaseRef.current.pairCount) {
-        tutBaseRef.current.ordersDone = s.ordersDone;
+        s.bellChainTier = 1;
+        s.bellChainReady = true;
+        s.bellChainUntil = Date.now() + 3000;
+        tutBaseRef.current.bellGainAt = s.bellChainLastGainAt || 0;
         setTutorialStep(2);
+        commit();
       }
-    } else if (tutorialStep === 3) {
+    } else if (tutorialStep === 2) {
+      ensureBellChainForTutorial(sRef.current, Date.now());
+      if ((s.bellChainLastGainAt || 0) > (tutBaseRef.current.bellGainAt || 0)) {
+        tutBaseRef.current.ordersDone = s.ordersDone;
+        setTutorialStep(3);
+        commit();
+      }
+    } else if (tutorialStep === 4) {
       if (s.ordersDone > tutBaseRef.current.ordersDone) {
         if (s.cash < 220) s.cash = 220;
         liveSfx.se();
         showBanner('🎉 第一桶金到手！升级工坊开张啦～', 'green');
-        setTutorialStep(4);
+        setTutorialStep(5);
         commit();
       }
-    } else if (tutorialStep === 4) {
-      if (s.pairerLv >= 1) setTutorialStep(5);
+    } else if (tutorialStep === 5) {
+      if (s.pairerLv >= 1) setTutorialStep(6);
     }
   }, [state, tutorialStep, commit, showBanner]);
 
@@ -690,7 +701,7 @@ export function App() {
   const bMult = branchMult(s);
   const bCost = branchCost(s.branches);
   const curSeries = INC_SERIES_MAP[s.seriesId];
-  const showLeft = s.tutorialDone || tutorialStep >= 4;
+  const showLeft = s.tutorialDone || tutorialStep >= 5;
   const showRight = s.tutorialDone;
   const nextLocked = INC_SERIES.find((x) => !s.unlocked.includes(x.id));
   const nextMilestone = INC_MILESTONES.find((m) => !s.milestonesClaimed.includes(m.id));
@@ -1095,7 +1106,7 @@ export function App() {
           {bc.ready ? (
             <span className="mt-0.5 rounded bg-[#ffd84d] px-1 text-[10px] font-black text-[#7c4a03]">拍+{bc.gainIfRing}⚡</span>
           ) : bc.active ? (
-            <span className="mt-0.5 text-[9px] font-black text-[#166b46]">{bc.tier === 1 ? '碰升+6' : '碰续+6'}</span>
+            <span className="mt-0.5 text-[9px] font-black text-[#166b46]">{bc.tier === 1 ? '再碰+6' : '续拍+6'}</span>
           ) : (
             <span className="mt-0.5 text-[9px] font-black text-[#6b5135]">碰后拍铃</span>
           )}
@@ -1653,7 +1664,7 @@ export function App() {
                     {bc.ready ? (
                       <span className="mt-0.5 max-w-full whitespace-nowrap rounded-md border border-[#3b2a1e] bg-[#ffd84d] px-1 text-[9px] font-black text-[#7c4a03]">拍铃+{bc.gainIfRing}⚡</span>
                     ) : bc.active ? (
-                      <span className="mt-0.5 whitespace-nowrap text-[9px] font-black text-[#166b46]">{bc.tier === 1 ? '续碰升+6' : '续碰保+6'}</span>
+                      <span className="mt-0.5 whitespace-nowrap text-[9px] font-black text-[#166b46]">{bc.tier === 1 ? '再碰升+6' : '再碰保+6'}</span>
                     ) : (
                       <span className="whitespace-nowrap text-[9px] font-black text-[#6b5135]">呼唤铃连携</span>
                     )}
@@ -2090,7 +2101,7 @@ export function App() {
               <p className="mt-3">1️⃣ <b>钱是怎么赚的？（一眼看懂）</b>：顾客买套餐点系列（如「拍 1 拆 8」森林货盘），你拆袋、碰对，直到<b>待拆袋清零且桌上没有同底色对子</b>就自动打包发货收钱！每单收入 = <b>套餐底金</b>（袋数 × 袋价）+ <b>碰对提成</b> + <b>人气小费</b>，小票上的「本单预计收入」会实时跳动上涨。</p>
               <p className="mt-2">2️⃣ <b>隐藏款 / 高货有什么用？（涨人气 + 大隐藏回血！）</b>：SR、离谱款、小隐藏、大隐藏拆出来会<b>自动摆上镜头展示架</b>给观众看（不占对碰位置），观众围观直接涨<b>人气值</b>：<b>小隐藏 +32、大隐藏 +180</b>（SR +3、怪款 +2）；<b>大隐藏还会直接回一大口活力</b>（把活力效率往上拉，活力越满状态效率越高）！</p>
               <p className="mt-2">🔋 <b>活力值核心经济（状态越好越赚钱！）</b>：每拆 1 袋耗活力（初始 2 点，电池升级省电）。<b>活力决定状态效率</b>（作用于每袋出货金与碰对提成，绝不卡死拆袋）：空电 50%、半桶 75%、满桶 100%、超充最高 150%！<b>🔋 电池扩容</b>（每级全店收益 +1.6% 且扩桶省电、大隐藏多回血）、<b>⚡ 极速快充</b>（每级全店收益 +1.4% 且回能更快）、<b>🍀 欧气品控</b>（大隐藏狂掉、回血与人气一起飞）三线联动养活力！</p>
-              <p className="mt-2">🔔 <b>碰后拍铃连携（手动操作回体力，不用干等！）</b>：手动碰一对后铃会亮 3 秒——这 3 秒内<b>拍铃回 +3 体力</b>；拍完后 3 秒内<b>继续手动碰一对</b>，下一次拍铃就升为<b> +6 体力</b>（一直接上可一直保持 +6）！超过 3 秒没接上断链重算，机械手自动碰不触发。</p>
+              <p className="mt-2">🔔 <b>碰后拍铃连携（手动操作回体力，不用干等！）</b>：手动碰一对后铃亮 <b>3 秒</b>，3 秒内<b>拍铃回 +3 体力</b>（<b>拍铃本身不延时</b>，同一窗内不能重复拍）；只要在<b>原 3 秒窗内再手动碰一对</b>，就会<b>重新延时 3 秒</b>且下一次拍铃升为 <b>+6 体力</b>！一旦拖过窗口期没再碰就断链，重新从 +3 起步。机械手自动碰不触发。</p>
               <p className="mt-2">3️⃣ <b>人气值管什么？（单量 + 单质量！）</b>：人气升到新档位会实实在在改变后面的订单——<b>单量</b>：排队顾客从 3 人涨到 6 人、交接速度加快、每单加购袋上限变高；<b>单的质量</b>：逐步解锁 <b>17 袋加量 → 淘汰 6 袋小穷单 → 30 袋豪单 → 45 袋端箱</b>，而且每升一档都直接加<b>平台订单分成倍率</b>（顶栏人气条「分成 ×N」），人气越高每单越值钱！看小票上方「🔥 人气条」就知道下一档解锁什么。</p>
               <p className="mt-2">4️⃣ <b>核心循环：碰一对，加拆 1 袋！</b>只有<b>同衬卡底色</b>的两只才能碰（拖一起或点两只），碰一对立刻<b>加拆 1 袋</b>回队列；拆中客人许愿色也 <b>+1 袋</b>、桌面碰光「清台」<b>+3 袋</b>（都受每单「加袋上限」封顶，人气越高上限越宽）。</p>
               <p className="mt-2">5️⃣ <b>牌型与放置</b>：同底色同款公仔提成 <b>×1.6</b>；横/竖/斜连续 3 格同底色触发<b>三连大满贯</b>（一次消 3 只、<b>加拆 2 袋</b>、高倍提成还加小费）。买「配对机械手」自动碰对，买「自动拆袋机」自动拆袋，轻松挂机！</p>
@@ -2146,33 +2157,35 @@ export function App() {
         } else if (tutorialStep === 1) {
           const fp = findPairOnBoard(s);
           guideMap[1] = fp
-            ? { title: '同色碰对加拆', body: '把【相同衬卡底色】的两只拖到一起碰掉（或点第一只再点同色那只）！碰一对就会【加拆 1 袋】新盲袋！', targetSelector: `[data-slot="${fp[0]}"]`, extraSelectors: [`[data-slot="${fp[1]}"]`] }
+            ? { title: '同色碰对加拆', body: '把【相同衬卡底色】的两只拖到一起碰掉（或点第一只再点同色那只）！碰完铃就会亮，下一步教你拍铃回体力！', targetSelector: `[data-slot="${fp[0]}"]`, extraSelectors: [`[data-slot="${fp[1]}"]`] }
             : { title: '凑出同色对子', body: '桌上还没有同底色对子，再点下方按钮拆几袋，有对子后碰掉它！', targetSelector: '[data-main-action="spawn"]' };
         } else if (tutorialStep === 2) {
-          guideMap[2] = { title: '高货上展示架涨人气', body: '拆出 SR、隐藏款或怪款会自动摆上展示架给观众看，不会被碰掉！高货直接【涨人气】（小隐藏+32、大隐藏+180），人气越高后面的顾客越下大单、打赏越多！', targetSelector: '[data-showcase-rack]', showNextButton: true, nextLabel: '知道啦 →' };
+          guideMap[2] = { title: '碰后拍铃回体力', body: '碰完一对铃会亮 3 秒！快拍一下发光的呼唤铃回 +3 体力（拍铃本身不延时；在 3 秒内再手动碰一对，才会延时并把下一拍升为 +6）！', targetSelector: '[data-room-bell]' };
         } else if (tutorialStep === 3) {
+          guideMap[3] = { title: '高货上展示架涨人气', body: '拆出 SR、隐藏款或怪款会自动摆上展示架给观众看，不会被碰掉！高货直接【涨人气】（小隐藏+32、大隐藏+180），人气越高后面的顾客越下大单、订单分成越高！', targetSelector: '[data-showcase-rack]', showNextButton: true, nextLabel: '知道啦 →' };
+        } else if (tutorialStep === 4) {
           const fp3 = findPairOnBoard(s);
           if (fp3) {
-            guideMap[3] = { title: '碰同色对子加速结单', body: '桌上有同底色对子！点这两只（或拖一起）碰掉它们，碰对还能加拆，清完自动发货领第一桶金！', targetSelector: `[data-slot="${fp3[0]}"]`, extraSelectors: [`[data-slot="${fp3[1]}"]`] };
+            guideMap[4] = { title: '碰同色对子加速结单', body: '桌上有同底色对子！点这两只（或拖一起）碰掉它们，碰对还能加拆，清完自动发货领金币！', targetSelector: `[data-slot="${fp3[0]}"]`, extraSelectors: [`[data-slot="${fp3[1]}"]`] };
           } else if (s.currentOrder && s.currentOrder.queue > 0) {
-            guideMap[3] = { title: '拆完盲袋赚第一桶金', body: '点下方红按钮把盲袋拆上桌；拆出同底色就在垫子上碰掉，把这一单做完自动发货拿钱！', targetSelector: '[data-main-action="spawn"]' };
+            guideMap[4] = { title: '完成订单赚金币', body: '点下方红按钮把盲袋拆上桌；拆出同底色就在垫子上碰掉，把这一单做完自动发货拿钱！', targetSelector: '[data-main-action="spawn"]' };
           } else {
-            guideMap[3] = { title: '正在打包发货', body: '待拆袋清零、桌上也没有对子啦，正在给客人打包，稍等 1～2 秒金币自动到账！', targetSelector: '[data-main-action="finish"]' };
+            guideMap[4] = { title: '正在打包发货', body: '待拆袋清零、桌上也没有对子啦，正在给客人打包，稍等 1～2 秒金币自动到账！', targetSelector: '[data-main-action="finish"]' };
           }
-        } else if (tutorialStep === 4) {
-          guideMap[4] = { title: '买升级晋升主播', body: '左栏升级工坊开张啦！点这里买下【配对机械手】帮你自动碰对。左栏主播等级靠买升级与结单涨经验晋升，能解锁更多系统！', targetSelector: '[data-tut-buy-pairer]', placement: 'right' };
+        } else if (tutorialStep === 5) {
+          guideMap[5] = { title: '买升级晋升主播', body: '左栏升级工坊开张啦！点这里买下【配对机械手】帮你自动碰对。左栏主播等级靠买升级与结单涨经验晋升，能解锁更多系统！', targetSelector: '[data-tut-buy-pairer]', placement: 'right' };
         } else {
-          guideMap[5] = { title: '', body: '上岗成功！①活力低点「🎤整活」回血，或「碰一对→3秒内拍铃」拿 +3/+6 体力；②高货涨人气拿高分成；③每袋有出货金，碰同色提成更高！', placement: 'center', showNextButton: true, nextLabel: '开始正式营业！' };
+          guideMap[6] = { title: '', body: '上岗成功！①拍铃口诀：碰后3秒内拍铃+3（不延时），原窗内再碰才延时升+6；②活力低点「🎤整活」也能回血；③高货涨人气拿高分成！', placement: 'center', showNextButton: true, nextLabel: '开始正式营业！' };
         }
-        const gv = guideMap[tutorialStep] || guideMap[5];
+        const gv = guideMap[tutorialStep] || guideMap[6];
         return (
           <TutorialGuide
             view={gv}
-            stepIndex={tutorialStep >= 5 ? 6 : tutorialStep}
-            totalSteps={6}
+            stepIndex={tutorialStep >= 6 ? 7 : tutorialStep}
+            totalSteps={7}
             onNext={() => {
-              if (tutorialStep === 2) { tutBaseRef.current.ordersDone = sRef.current.ordersDone; setTutorialStep(3); }
-              else if (tutorialStep >= 5) finishTutorial();
+              if (tutorialStep === 3) { tutBaseRef.current.ordersDone = sRef.current.ordersDone; setTutorialStep(4); }
+              else if (tutorialStep >= 6) finishTutorial();
             }}
             onSkip={finishTutorial}
           />

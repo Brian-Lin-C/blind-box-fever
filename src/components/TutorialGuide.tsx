@@ -63,11 +63,10 @@ export const TutorialGuide: React.FC<{
       const rects: GuideRect[] = [];
       const selectors = [view.targetSelector, ...(view.extraSelectors || [])];
       for (const sel of selectors) {
-        const el = document.querySelector(sel);
-        if (el) {
+        document.querySelectorAll(sel).forEach((el) => {
           const r = el.getBoundingClientRect();
           if (r.width > 0 && r.height > 0) rects.push({ x: r.x, y: r.y, width: r.width, height: r.height });
-        }
+        });
       }
       const m = mergeRects(rects);
       setHole(m ? { x: m.x - pad, y: m.y - pad, width: m.width + pad * 2, height: m.height + pad * 2 } : null);
