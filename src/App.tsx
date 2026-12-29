@@ -13,7 +13,7 @@ import {
   autoBagsPerAction, mechanicalActionsPerTurn, armSmartStep, isUpgradeUnlocked, UPGRADE_UNLOCK_MANAGER_LV,
   upgradeEffectInfo, checkManagerPromotions, makeOrderFromPreview, managerMult, tickQueueHeat, managerProgressToNext, upgradeCountForNextManagerLevel,
   fameProgress, fameTierInfo, FAME_PER_RARITY,
-  maxEnergy, energyRegenPerSec, energyReserveForMachine, regenEnergy, seEnergyRecover, ENERGY_COST_PER_BAG,
+  maxEnergy, energyRegenPerSec, energyReserveForMachine, regenEnergy, seEnergyRecover, energyCostPerBag,
 } from './inc/engine';
 import type { IncState, SpawnResult, UpgradeKey, PairResult } from './inc/types';
 import { liveSfx } from './live/sfx';
@@ -353,7 +353,7 @@ export function App() {
     ensureCurrentOrder(s);
     if (!s.currentOrder || s.currentOrder.queue <= 0) return false;
     regenEnergy(s, Date.now());
-    if (s.energy < ENERGY_COST_PER_BAG) {
+    if (s.energy + 1e-9 < energyCostPerBag(s)) {
       const now = Date.now();
       if (now - lastNoEnergyToastRef.current > 1600) {
         lastNoEnergyToastRef.current = now;
@@ -658,7 +658,8 @@ export function App() {
   const maxE = maxEnergy(s);
   const regenRate = energyRegenPerSec(s);
   const machineSaving = s.autoLv > 0 && s.energy < energyReserveForMachine(s);
-  const lowEnergy = s.energy < ENERGY_COST_PER_BAG;
+  const eCost = energyCostPerBag(s);
+  const lowEnergy = s.energy + 1e-9 < eCost;
   const overcharge = s.energy > maxE + 0.01;
   const energyPct = Math.max(0, Math.min(100, (s.energy / maxE) * 100));
   const seHeal = seEnergyRecover(s);
@@ -1042,7 +1043,7 @@ export function App() {
         </button>
 
         <div className="flex w-[76px] flex-col justify-center gap-1">
-          <button onClick={() => handleBuyUpgrade('auto', 1)} className={`rounded-md border border-[#3b2a1e] px-1 py-0.5 text-center text-[10px] font-black ${s.autoLv > 0 ? (machineSaving ? 'bg-[#ffe4a8]' : 'bg-[#bfead7]') : 'bg-[#efe7da]'}`} title={machineSaving ? `自动拆袋机省电中：活力低于 60% 刻度线时把电留给手动拆，大隐藏+${seHeal}可唤醒（点击升级）` : '自动拆袋机（点击购买/升级）'}>🤖机{s.autoLv}/{UPGRADE_MAX_LV.auto}</button>
+          <button onClick={() => handleBuyUpgrade('auto', 1)} className={`rounded-md border border-[#3b2a1e] px-1 py-0.5 text-center text-[10px] font-black ${s.autoLv > 0 ? (machineSaving ? 'bg-[#ffe4a8]' : 'bg-[#bfead7]') : 'bg-[#efe7da]'}`} title={machineSaving ? `自动拆袋机省电中：活力低于 25% 省电刻度线时把电留给手动拆，大隐藏+${seHeal}可唤醒（点击升级）` : '自动拆袋机（点击购买/升级）'}>🤖机{s.autoLv}/{UPGRADE_MAX_LV.auto}</button>
           <button onClick={() => handleBuyUpgrade('pairer', 1)} className={`rounded-md border border-[#3b2a1e] px-1 py-0.5 text-center text-[10px] font-black ${s.pairerLv > 0 ? 'bg-[#ffd84d]' : 'bg-[#efe7da]'}`} title="配对机械手（点击购买/升级）">🦾手{s.pairerLv}/{UPGRADE_MAX_LV.pairer}</button>
         </div>
       </div>
@@ -1266,13 +1267,13 @@ export function App() {
               </button>
             </div>
 
-            {/* 活力电池条：拆 1 袋耗 1 点 · 时间回复 · 大隐藏超充回血 · 60% 刻度线为机器省电分界线 */}
+            {/* 活力电池条：动态单袋能耗（电池升级省电）· 时间回复（快充升级加速）· 大隐藏超充回血 · 25% 机器省电刻度线 */}
             <div
               data-energy-bar="true"
               data-overcharge={overcharge ? '1' : '0'}
               data-machine-saving={machineSaving ? '1' : '0'}
               className="sticker-panel flex items-center gap-2 rounded-2xl bg-[#f2fbf5] px-2.5 py-1"
-              title={`活力规则：拆 1 袋耗 1 活力（手动和自动拆袋机都耗 1 点）；低于上限随时间回复（当前 +${regenRate.toFixed(2)}/秒）；大隐藏直接 +${seHeal} 活力且可超充（超充不消失）。刻度线是 60% 省电保护线：桶内低于它时自动拆袋机歇工省电、把电留给你手动拆；回到 60% 以上机器自动复工！`}
+              title={`活力规则：当前每拆 1 袋耗 ${eCost} 活力（基础 2 点，电池扩容升级可省电，最低 1 点；手动和自动机都耗）；低于上限随时间回复（当前 +${regenRate.toFixed(2)}/秒，极速快充升级提速）；大隐藏 +${seHeal} 活力可超充（超充不消失）。左侧刻度是 25% 省电保护线：机器不会拆穿储备电，跌破时自动歇工省电、把电留给你手动拆！`}
             >
               <div className="flex shrink-0 items-center gap-1 text-xs font-black">
                 <span className="rounded-lg border border-[#3b2a1e] bg-[#6ee7b7] px-1.5 py-0.5 text-[11px] text-[#3b2a1e]">🔋 活力</span>
@@ -1284,17 +1285,18 @@ export function App() {
               <div className="relative h-3 min-w-[48px] flex-1 overflow-hidden rounded-full border-2 border-[#3b2a1e] bg-white">
                 <div
                   className={`h-full transition-all duration-200 ${
-                    overcharge ? 'bg-gradient-to-r from-[#fcd34d] to-[#f59e0b]' : energyPct < 20 ? 'bg-gradient-to-r from-[#ff9a3c] to-[#e8503a]' : energyPct < 60 ? 'bg-gradient-to-r from-[#fde047] to-[#f59e0b]' : 'bg-gradient-to-r from-[#6ee7b7] to-[#2cb67d]'
+                    overcharge ? 'bg-gradient-to-r from-[#fcd34d] to-[#f59e0b]' : energyPct < 25 ? 'bg-gradient-to-r from-[#ff9a3c] to-[#e8503a]' : energyPct < 60 ? 'bg-gradient-to-r from-[#fde047] to-[#f59e0b]' : 'bg-gradient-to-r from-[#6ee7b7] to-[#2cb67d]'
                   }`}
                   style={{ width: `${energyPct}%` }}
                 />
-                {/* 60% 机器省电保护线刻度 */}
-                <div className="pointer-events-none absolute inset-y-0 left-[60%] w-[3px] bg-[#3b2a1e]" title="60% 机器省电保护线" />
+                {/* 25% 机器省电保护线刻度 */}
+                <div className="pointer-events-none absolute inset-y-0 left-[25%] w-[3px] bg-[#3b2a1e]" title="25% 机器省电保护线" />
               </div>
-              <div className="flex shrink-0 items-center gap-1.5 text-[10px] font-black">
+              <div className="flex shrink-0 items-center gap-1 text-[10px] font-black">
+                <span className="rounded bg-white/85 px-1 py-0.5 text-[#166b46]" title="当前每拆 1 袋消耗的活力（电池升级可降）">耗{eCost}</span>
                 <span className="text-[#1d8a5b]">+{regenRate.toFixed(2)}/s</span>
                 <span className="hidden rounded bg-[#fef3c7] px-1.5 py-0.5 text-[#92400e] sm:inline" title="拆出大隐藏立即回复这么多活力，可超充">大隐藏+{seHeal}</span>
-                {machineSaving && <span className="rounded bg-[#ffe4a8] px-1.5 py-0.5 text-[#92400e]" title="桶内活力低于 60% 刻度线：自动拆袋机省电歇工，把电留给你手动拆">机器省电中</span>}
+                {machineSaving && <span className="rounded bg-[#ffe4a8] px-1.5 py-0.5 text-[#92400e]" title="桶内活力低于 25% 省电保护线：自动拆袋机省电歇工，把储备电留给你手动拆">机器省电中</span>}
               </div>
             </div>
 
@@ -1570,7 +1572,7 @@ export function App() {
                   <div className="flex w-full items-center justify-center gap-1">
                     <button
                       onClick={() => handleBuyUpgrade('auto', 1)}
-                      title={machineSaving ? `自动拆袋机省电中：活力低于 60% 把电留给手动拆，大隐藏+${seHeal}唤醒（点击升级）` : `自动拆袋机 Lv.${s.autoLv}（点击购买/升级）`}
+                      title={machineSaving ? `自动拆袋机省电中：活力低于 25% 把电留给手动拆，大隐藏+${seHeal}唤醒（点击升级）` : `自动拆袋机 Lv.${s.autoLv}（点击购买/升级）`}
                       className={`sticker-tag flex items-center gap-0.5 rounded-md px-1 py-0.5 text-[9px] font-black ${s.autoLv > 0 ? (machineSaving ? 'bg-[#ffe4a8]' : 'bg-[#bfead7]') : 'bg-[#efe7da] opacity-75'}`}
                     >
                       {machineSaving ? '⚡省' : '🤖'}{s.autoLv}
@@ -1715,7 +1717,7 @@ export function App() {
                   {lowEnergy ? `🔋 活力回能中…（${Math.floor(s.energy)} 点）` : `📦 拆盲袋上桌！（本单待拆 ${curOrder.queue} 袋）`}
                 </div>
                 <div className={`text-[10px] font-bold lg:text-[11px] ${lowEnergy ? 'text-[#8a5a08]' : 'text-[#ffe8df]'}`}>
-                  {lowEnergy ? `每秒回 +${regenRate.toFixed(2)} · 出大隐藏 +${seHeal} 立即超充` : '拆 1 袋耗 1 活力 · 高货涨人气、大隐藏回活力！'}
+                  {lowEnergy ? `每秒回 +${regenRate.toFixed(2)} · 出大隐藏 +${seHeal} 立即超充` : `拆 1 袋耗 ${eCost} 活力 · 大隐藏回 +${seHeal} 活力！`}
                 </div>
               </button>
             ) : curOrder ? (
@@ -1994,8 +1996,8 @@ export function App() {
                 <button onClick={() => setShowRoute(false)} className="sticker-btn h-8 w-8 rounded-lg">×</button>
               </div>
               <p className="mt-3">1️⃣ <b>钱是怎么赚的？（一眼看懂）</b>：顾客买套餐点系列（如「拍 1 拆 8」森林货盘），你拆袋、碰对，直到<b>待拆袋清零且桌上没有同底色对子</b>就自动打包发货收钱！每单收入 = <b>套餐底金</b>（袋数 × 袋价）+ <b>碰对提成</b> + <b>人气小费</b>，小票上的「本单预计收入」会实时跳动上涨。</p>
-              <p className="mt-2">2️⃣ <b>隐藏款 / 高货有什么用？（涨人气 + 大隐藏回血！）</b>：SR、离谱款、小隐藏、大隐藏拆出来会<b>自动摆上镜头展示架</b>给观众看（不占对碰位置），观众围观直接涨<b>人气值</b>：<b>小隐藏 +32、大隐藏 +180</b>（SR +3、怪款 +2）；<b>大隐藏还会额外恢复 70 点活力</b>！</p>
-              <p className="mt-2">🔋 <b>活力值规则（限制速度、制造大隐藏高潮）</b>：每拆 1 袋包裹消耗 <b>1 点活力</b>（手动拆、自动拆袋机拆都一样耗 1 点，所以解锁更贵的货盘、让每滴活力拆更值钱的袋子最划算）。桶内低于上限时随时间自动回能；<b>大隐藏直接 +70 活力且可超充</b>（超过上限的超充部分不会自动消失）！<b>机器省电保护</b>：活力条上的 60% 刻度线——桶内低于 60% 时自动拆袋机自动歇工省电、把电留给你手动拆；回到 60% 以上机器自动复工！</p>
+              <p className="mt-2">2️⃣ <b>隐藏款 / 高货有什么用？（涨人气 + 大隐藏回血！）</b>：SR、离谱款、小隐藏、大隐藏拆出来会<b>自动摆上镜头展示架</b>给观众看（不占对碰位置），观众围观直接涨<b>人气值</b>：<b>小隐藏 +32、大隐藏 +180</b>（SR +3、怪款 +2）；<b>大隐藏还会额外恢复 50 点活力</b>！</p>
+              <p className="mt-2">🔋 <b>活力值核心经济（围绕活力做升级！）</b>：开局桶小（上限 40）、每拆 1 袋耗 <b>2 点活力</b>（手动和自动机都耗），自然回电较慢——靠左栏两条<b>活力升级线</b>养成：<b>🔋 电池扩容</b>（加桶上限，Lv.5/10/15/20 四档省电把单袋能耗一路降到 1 点）与 <b>⚡ 极速快充</b>（主播 Lv.2 解锁，每级加回能速度）！桶内低于上限随时间回能；<b>大隐藏直接 +50 活力且可超充</b>（超过上限的超充部分不会自动消失）。<b>机器省电</b>：活力条 25% 刻度线是机器的省电底线，不会把储备电拆光，留给你手动拆！</p>
               <p className="mt-2">3️⃣ <b>人气值管什么？（单量 + 单质量！）</b>：人气升到新档位会实实在在改变后面的订单——<b>单量</b>：排队顾客从 3 人涨到 6 人、交接速度加快、每单加购袋上限变高；<b>单的质量</b>：逐步解锁 <b>17 袋加量 → 淘汰 6 袋小穷单 → 30 袋豪单 → 45 袋端箱</b>，人气小费还会越来越高！看小票上方「🔥 人气条」就知道下一档解锁什么。</p>
               <p className="mt-2">4️⃣ <b>核心循环：碰一对，加拆 1 袋！</b>只有<b>同衬卡底色</b>的两只才能碰（拖一起或点两只），碰一对立刻<b>加拆 1 袋</b>回队列；拆中客人许愿色也 <b>+1 袋</b>、桌面碰光「清台」<b>+3 袋</b>（都受每单「加袋上限」封顶，人气越高上限越宽）。</p>
               <p className="mt-2">5️⃣ <b>牌型与放置</b>：同底色同款公仔提成 <b>×1.6</b>；横/竖/斜连续 3 格同底色触发<b>三连大满贯</b>（一次消 3 只、<b>加拆 2 袋</b>、高倍提成还加小费）。买「配对机械手」自动碰对，买「自动拆袋机」自动拆袋，轻松挂机！</p>
@@ -2067,7 +2069,7 @@ export function App() {
         } else if (tutorialStep === 4) {
           guideMap[4] = { title: '买升级晋升主播', body: '左栏升级工坊开张啦！点这里买下【配对机械手】帮你自动碰对。左栏主播等级靠买升级晋升，能解锁更多系统！', targetSelector: '[data-tut-buy-pairer]', placement: 'right' };
         } else {
-          guideMap[5] = { title: '', body: '上岗成功！记住赚钱闭环：①拆隐藏高货涨人气；②人气越高大单越多、排队越长、小费越阔；③碰同底色加袋，结单统一收款！现在正式营业吧！', placement: 'center', showNextButton: true, nextLabel: '开始正式营业！' };
+          guideMap[5] = { title: '', body: '上岗成功！记住：①电池和快充养大你的活力（买电池省电），大隐藏回活力；②高货涨人气，人气带来大单；③碰同底色加袋结单赚钱！', placement: 'center', showNextButton: true, nextLabel: '开始正式营业！' };
         }
         const gv = guideMap[tutorialStep] || guideMap[5];
         return (

@@ -31,6 +31,8 @@ export function createIncState(): IncState {
     slotLv: 0,
     orderLv: 0,
     luckLv: 0,
+    batteryLv: 0,
+    rechargeLv: 0,
     branches: 0,
     seriesId: 'forest',
     preferSeriesId: 'all',
@@ -48,7 +50,7 @@ export function createIncState(): IncState {
     nextQueue: [],
     lastOrderSummary: null,
     orderCooldownUntil: 0,
-    pitySe: 0,
+    pitySe: 70, // 初始垫刀 70：开局拆 30~45 袋进入软保底高概率区，前几分钟迎来第一只大隐藏回血
     nextUid: 1,
     lastSavedAt: Date.now(),
     stats: { seCount: 0, spCount: 0, memeCount: 0, star5Count: 0 },
@@ -108,6 +110,8 @@ export function loadIncState(): IncState {
       managerLevel: typeof p.managerLevel === 'number' && p.managerLevel >= 1 ? p.managerLevel : 1,
       totalUpgradesBought: typeof p.totalUpgradesBought === 'number' ? p.totalUpgradesBought : 0,
       ordersDone: typeof p.ordersDone === 'number' ? p.ordersDone : 0,
+      batteryLv: typeof (p as unknown as { batteryLv?: number }).batteryLv === 'number' ? (p as unknown as { batteryLv?: number }).batteryLv! : 0,
+      rechargeLv: typeof (p as unknown as { rechargeLv?: number }).rechargeLv === 'number' ? (p as unknown as { rechargeLv?: number }).rechargeLv! : 0,
       fame: typeof (p as unknown as { fame?: number }).fame === 'number' && Number.isFinite((p as unknown as { fame?: number }).fame) ? Math.max(0, (p as unknown as { fame?: number }).fame!) : 0,
       energy: typeof (p as unknown as { energy?: number }).energy === 'number' && Number.isFinite((p as unknown as { energy?: number }).energy) ? Math.max(0, (p as unknown as { energy?: number }).energy!) : 100,
       lastEnergyAt: typeof (p as unknown as { lastEnergyAt?: number }).lastEnergyAt === 'number' ? (p as unknown as { lastEnergyAt?: number }).lastEnergyAt! : (typeof p.lastSavedAt === 'number' ? p.lastSavedAt : Date.now()),
@@ -157,18 +161,27 @@ export function fameProgress(s: { fame?: number }) {
 }
 export function orderRestMs(s: IncState): number { return fameTierInfo(s).restMs; }
 
-// ================= 活力值系统（拆袋消耗 · 时间回复 · 大隐藏回血超充） =================
-export const ENERGY_COST_PER_BAG = 1; // 拆 1 袋包裹耗 1 点活力（手动与自动拆袋机统一）
-export function maxEnergy(s: { managerLevel: number; fame?: number }): number {
-  return 100 + fameTierIndex(s) * 15 + (s.managerLevel - 1) * 6; // 起步 100，随人气与主播缓扩
+// ================= 活力值核心经济（围绕活力做增量：桶容量 × 回复速度 × 单袋能耗 × 大隐藏超充） =================
+export const ENERGY_COST_PER_BAG = 2; // 基础每袋能耗 2 活力（电池升级可降，最低 1 点）
+/** 单袋能耗：电池扩容 Lv.5/10/15/20 四档省电质变（2 → 1.8 → 1.5 → 1.2 → 1.0） */
+export function energyCostPerBag(s: { batteryLv?: number }): number {
+  const lv = s.batteryLv || 0;
+  if (lv >= 20) return 1.0;
+  if (lv >= 15) return 1.2;
+  if (lv >= 10) return 1.5;
+  if (lv >= 5) return 1.8;
+  return 2.0;
 }
-export function energyRegenPerSec(s: { managerLevel: number; fame?: number }): number {
-  return 0.45 + fameTierIndex(s) * 0.05 + (s.managerLevel - 1) * 0.02; // 基础 0.45/s，配合大隐藏固定回血约 1.8 倍收敛放大
+/** 活力上限：开局仅 40（小桶！满桶只够连拆 20 袋），靠电池升级 +12/级扩容，人气档与主播等级辅助加成 */
+export function maxEnergy(s: { managerLevel: number; fame?: number; batteryLv?: number }): number {
+  return 40 + (s.batteryLv || 0) * 10 + fameTierIndex(s) * 8 + (s.managerLevel - 1) * 4;
 }
-export function seEnergyRecover(s: { managerLevel: number }): number {
-  // 大隐藏固定大补（不随上限同比膨胀，保证收敛不永动），起步 +80 活力
-  return 70;
+/** 自然时间回能速度：基础 0.45/s（初始能耗下约 13.5 袋/分），主要靠极速快充升级 (+0.08/级) 拉高 */
+export function energyRegenPerSec(s: { managerLevel: number; fame?: number; rechargeLv?: number }): number {
+  return 0.45 + (s.rechargeLv || 0) * 0.06 + fameTierIndex(s) * 0.04 + (s.managerLevel - 1) * 0.015;
 }
+/** 大隐藏固定回复活力（可超充），固定值保证收敛不永动 */
+export function seEnergyRecover(_s?: { managerLevel?: number }): number { return 50; }
 /** 按真实时间流逝补充活力：仅在低于上限时回复至上限，超充部分不会自动消耗 */
 export function regenEnergy(s: IncState, now = Date.now()): boolean {
   const cap = maxEnergy(s);
@@ -194,10 +207,10 @@ export function autoRate(s: IncState): number { return s.autoLv === 0 ? 0 : Math
 // 质变节点：自动拆袋机 Lv.3 双管一次拆2袋、Lv.6 三管一次拆3袋！
 export function autoBagsPerAction(s: IncState): number { return s.autoLv >= 6 ? 3 : s.autoLv >= 3 ? 2 : 1; }
 // 机械手质变节点：Lv.5 起双爪每次动作处理2步！
-export function mechanicalActionsPerTurn(s: IncState): number { return s.pairerLv >= 5 ? 2 : 1; }
+export function mechanicalActionsPerTurn(s: IncState): number { return s.pairerLv >= 10 ? 2 : 1; }
 // 机械手碰对间隔：Lv1 2.0s/对，每级 x0.95，下限 0.4s
 // 机械手碰对间隔：Lv1 2.6s/对（悠闲有节奏），每级 x0.95，下限 0.85s（最快也不到 1 秒一对）
-export function pairerInterval(s: IncState): number { return s.pairerLv === 0 ? Infinity : Math.max(0.8, 2.2 * Math.pow(0.95, s.pairerLv - 1)); }
+export function pairerInterval(s: IncState): number { return s.pairerLv === 0 ? Infinity : Math.max(1.8, 4.0 * Math.pow(0.93, s.pairerLv - 1)); }
 // 订单收入倍率（底金、配对提成、小费、散件折算共享）
 export function managerMult(s: IncState): number { return 1 + (s.managerLevel - 1) * 0.15; } // 主播每级全场收益+15%（稳健爬升）
 export function profitMult(s: IncState): number { return (1 + s.profitLv * 0.10) * branchMult(s) * managerMult(s) * roomDecorMult(s); }
@@ -457,9 +470,9 @@ export function estimatePairPerSec(s: IncState): number {
   const estTip = avgFee * (0.2 + 0.02 * estPairs + 0.008 * (estBags - avgBase) + avgTierTip + 0.2 + fameTierInfo(s).tipAdd);
   const estOrderTotal = avgFee + estPairs * P * 0.55 * profitMult(s) + estTip + P * 0.2 * profitMult(s);
   // 拆袋与机械手并行工作，同时受「活力可持续回复速度 + 大隐藏平均回血」约束（防止离线与挂机无视体力超速印钞）
-  const sePityCycleApprox = 145; // 含软保底的实测平均每只大隐藏间隔（袋）
-  const seEnergyPerBag = seEnergyRecover(s) / sePityCycleApprox; // 平均每袋由高货大隐藏补充的活力
-  const netEnergyPerBag = Math.max(0.25, ENERGY_COST_PER_BAG - Math.min(0.65, seEnergyPerBag));
+  const sePityCycleApprox = 110; // 含软保底的实测平均每只大隐藏间隔（袋，模拟实测约 105~115）
+  const seEnergyPerBag = seEnergyRecover(s) / sePityCycleApprox;
+  const netEnergyPerBag = Math.max(0.2, energyCostPerBag(s) - seEnergyPerBag);
   const sustainableBagsPerSec = energyRegenPerSec(s) / netEnergyPerBag;
   const machineBagsPerSec = s.autoLv > 0 ? autoRate(s) * autoBagsPerAction(s) : 0;
   const effectiveBagsPerSec = Math.max(0.05, Math.min(machineBagsPerSec, sustainableBagsPerSec));
@@ -472,23 +485,26 @@ export function totalIncomePerSec(s: IncState): number { return estimatePairPerS
 
 // ================= 升级商店（质变节点 + 主播晋升解锁新系统） =================
 export const UPGRADE_DEFS: { key: UpgradeKey; name: string; icon: string; badge?: string }[] = [
-  { key: 'pairer', name: '配对机械手', icon: '🦾', badge: '核心' },
-  { key: 'auto', name: '自动拆袋机', icon: '🤖', badge: '核心' },
-  { key: 'profit', name: '金主打赏', icon: '💰', badge: '暴击翻倍' },
-  { key: 'luck', name: '欧气品控', icon: '🍀' },
-  { key: 'shelfEff', name: '展柜装修', icon: '🖼️' },
+  { key: 'battery', name: '电池扩容', icon: '🔋', badge: '活力核心' },
+  { key: 'pairer', name: '配对机械手', icon: '🦾', badge: '耗活力' },
+  { key: 'auto', name: '自动拆袋机', icon: '🤖', badge: '耗活力' },
+  { key: 'recharge', name: '极速快充', icon: '⚡', badge: '活力核心' },
+  { key: 'profit', name: '金主打赏', icon: '💰', badge: '收益' },
+  { key: 'luck', name: '欧气品控', icon: '🍀', badge: '回血联动' },
 ];
 
 export const UPGRADE_UNLOCK_MANAGER_LV: Record<UpgradeKey, number> = {
-  pairer: 1, auto: 1, order: 99, profit: 2, luck: 3, shelfEff: 3, // order 已废弃：大单由人气值控制
+  battery: 1, pairer: 1, auto: 1, recharge: 2, profit: 2, luck: 3, order: 99, shelfEff: 99, // order/shelfEff 下架兼容字段
 };
 export function isUpgradeUnlocked(s: IncState, key: UpgradeKey): boolean {
   return s.managerLevel >= UPGRADE_UNLOCK_MANAGER_LV[key];
 }
 
-export const UPGRADE_MAX_LV: Record<UpgradeKey, number> = { pairer: 16, auto: 16, profit: 24, order: 10, shelfEff: 40, luck: 30 };
+export const UPGRADE_MAX_LV: Record<UpgradeKey, number> = { battery: 20, pairer: 16, auto: 16, recharge: 30, profit: 24, luck: 30, order: 10, shelfEff: 40 };
 
 export function levelOf(s: IncState, key: UpgradeKey): number {
+  if (key === 'battery') return s.batteryLv;
+  if (key === 'recharge') return s.rechargeLv;
   if (key === 'auto') return s.autoLv;
   if (key === 'pairer') return s.pairerLv;
   if (key === 'profit') return s.profitLv;
@@ -500,6 +516,8 @@ function singleCost(_s: IncState, key: UpgradeKey, lv: number): number {
   // 升级价格曲线变陡：前期 Lv1~3 依然轻松买得起，后期升级需要新货盘的资金支撑，不再 10 分钟全满
   if (key === 'pairer') return lv === 0 ? 160 : lv <= 6 ? Math.round(160 * Math.pow(1.45, lv)) : Math.round(160 * Math.pow(1.45, 6) * Math.pow(1.6, lv - 6));
   if (key === 'auto') return lv === 0 ? 320 : lv <= 6 ? Math.round(320 * Math.pow(1.44, lv)) : Math.round(320 * Math.pow(1.44, 6) * Math.pow(1.58, lv - 6));
+  if (key === 'battery') return Math.round(150 * Math.pow(1.52, lv));
+  if (key === 'recharge') return Math.round(220 * Math.pow(1.46, lv));
   if (key === 'order') return Math.round(300 * Math.pow(1.45, lv));
   if (key === 'profit') return Math.round(260 * Math.pow(1.36, lv));
   if (key === 'shelfEff') return Math.round(240 * Math.pow(1.3, lv));
@@ -525,8 +543,22 @@ export function upgradeEffectInfo(s: IncState, key: UpgradeKey): { effect: strin
   if (key === 'pairer') {
     const eff = lv === 0 ? '解锁后自动帮你碰同色加袋' : `每 ${pairerInterval(s).toFixed(2)} 秒动作（每次处理 ${mechanicalActionsPerTurn(s)} 步）`;
     if (lv < 3) return { effect: eff, nextUnlockText: `🎯 Lv.3 智能摆阵：自动挪公仔凑三连！（还差 ${3 - lv} 级）`, highlight: true };
-    if (lv < 5) return { effect: eff, nextUnlockText: `🎯 Lv.5 双爪齐碰：一次动作连碰两步（还差 ${5 - lv} 级）`, highlight: true };
+    if (lv < 10) return { effect: eff, nextUnlockText: `🎯 Lv.10 双爪齐碰：一次处理两步（还差 ${10 - lv} 级）`, highlight: false };
     return { effect: eff, nextUnlockText: '⚡ 智能摆阵+双爪已解锁！继续提速', highlight: false };
+  }
+  if (key === 'battery') {
+    const cost = energyCostPerBag(s);
+    const eff = `桶容量 +10/级（当前上限 ${maxEnergy(s)}）· 单袋耗活力 ${cost}`;
+    if (lv < 5) return { effect: eff, nextUnlockText: `🎯 Lv.5 省电I：单袋能耗 2→1.8（还差 ${5 - lv} 级）`, highlight: true };
+    if (lv < 10) return { effect: eff, nextUnlockText: `🎯 Lv.10 省电II：单袋能耗→1.5（还差 ${10 - lv} 级）`, highlight: true };
+    if (lv < 15) return { effect: eff, nextUnlockText: `🎯 Lv.15 省电III：单袋能耗→1.2（还差 ${15 - lv} 级）`, highlight: false };
+    if (lv < 20) return { effect: eff, nextUnlockText: `🎯 Lv.20 完美省电：单袋仅耗 1 活力（还差 ${20 - lv} 级）`, highlight: false };
+    return { effect: eff, nextUnlockText: '⚡ 完美省电已满！每袋仅需 1 点活力', highlight: false };
+  }
+  if (key === 'recharge') {
+    const cur = energyRegenPerSec(s);
+    const eff = `每秒回能 +${cur.toFixed(2)}（升 1 级 +0.06/秒）`;
+    return { effect: eff, nextUnlockText: `⚡ 回能越快机器转得越快！升 5 级达 ${(cur + 0.3).toFixed(2)}/s`, highlight: true };
   }
   if (key === 'order') {
     const eff = lv === 0 ? '当前只有 6/8 袋小套餐' : lv === 1 ? '已解锁 17 袋套餐' : lv < 4 ? '已淘汰 6 袋小穷单！最低 8 袋起' : lv < 6 ? '已解锁 30 袋豪横大单！' : '已解锁 45 袋端箱帝王单！';
@@ -575,7 +607,9 @@ export function buyUpgrade(s: IncState, key: UpgradeKey, mode: 1 | 10 | 'max'): 
   s.cash -= q.cost;
   s.totalUpgradesBought += q.count; // 累计升级次数：主播晋升的硬通货！
   for (let i = 0; i < q.count; i++) {
-    if (key === 'auto') s.autoLv++;
+    if (key === 'battery') s.batteryLv++;
+    else if (key === 'recharge') s.rechargeLv++;
+    else if (key === 'auto') s.autoLv++;
     else if (key === 'pairer') s.pairerLv++;
     else if (key === 'profit') s.profitLv++;
     else if (key === 'order') s.orderLv++;
@@ -624,10 +658,10 @@ function rollToy(s: IncState, sid: SeriesId): { id: string; name: string; isMeme
   }
   s.pitySe++;
   // 隐藏款基础概率调稀有：SP 0.6%、SE 0.15%，大隐藏 260 袋保底（160 袋后软保底缓升），luck 升级温和加成
-  const seR = 0.0015 + s.luckLv * 0.00006;
+  const seR = 0.0022 + s.luckLv * 0.00007;
   let isSE = Math.random() < seR;
-  if (s.pitySe >= 260) isSE = true;
-  else if (s.pitySe >= 160) isSE = Math.random() < 0.008 * (s.pitySe - 159);
+  if (s.pitySe >= 190) isSE = true;
+  else if (s.pitySe >= 110) isSE = Math.random() < 0.01 * (s.pitySe - 109);
   let rarity = 'N';
   if (isSE) { rarity = 'SE'; s.pitySe = 0; }
   else if (Math.random() < 0.006 + s.luckLv * 0.00015) rarity = 'SP';
@@ -653,7 +687,7 @@ const emptySpawn = (extra: Partial<SpawnResult>): SpawnResult => ({
 });
 
 /** 从当前订单 queue 中拆 1 袋放到桌面（钱在结单发货时才入账，拆袋不给现金） */
-export function energyReserveForMachine(s: { managerLevel: number; fame?: number }): number { return Math.round(maxEnergy(s) * 0.6); }
+export function energyReserveForMachine(s: { managerLevel: number; fame?: number }): number { return Math.round(maxEnergy(s) * 0.25); }
 export function spawnBag(s: IncState, forceColor?: number, isAuto = false): SpawnResult {
   ensureCurrentOrder(s);
   const o = s.currentOrder;
@@ -662,11 +696,12 @@ export function spawnBag(s: IncState, forceColor?: number, isAuto = false): Spaw
   for (let i = 0; i < BOARD_SLOTS; i++) if (!s.board[i]) emptySlots.push(i);
   if (emptySlots.length === 0) return emptySpawn({ boardFull: true });
   regenEnergy(s, Date.now());
-  if (s.energy < ENERGY_COST_PER_BAG) return emptySpawn({ noEnergy: true });
-  // 自动拆袋机高水位省电：桶内低于上限 60% 时歇工省电，常备 60% 库存优先供玩家手动拆
-  if (isAuto && s.energy < energyReserveForMachine(s)) return emptySpawn({ noEnergy: true, boardFull: false });
+  const eCost = energyCostPerBag(s);
+  if (s.energy + 1e-9 < eCost) return emptySpawn({ noEnergy: true });
+  // 自动拆袋机省电保护：拆完这袋若会跌破储备线（上限 25%）则歇工省电，把储备留给玩家手动拆
+  if (isAuto && s.energy - eCost < energyReserveForMachine(s) - 1e-9) return emptySpawn({ noEnergy: true });
 
-  s.energy = Math.max(0, s.energy - ENERGY_COST_PER_BAG);
+  s.energy = Math.max(0, Math.round((s.energy - eCost) * 1000) / 1000);
   o.queue--;
   o.opened++;
   s.lifetimeBags++;
@@ -964,6 +999,7 @@ export const INC_MILESTONES: MilestoneDef[] = [
   { id: 'm_pairer', title: '左栏购置「配对机械手」Lv.1', reward: 80, check: (s) => s.pairerLv >= 1, progress: (s) => (s.pairerLv >= 1 ? '已购置' : '点左栏 ¥160 购置') },
   { id: 'm_mg2', title: '累计升级 5 次，晋升主播 Lv.2', reward: 150, check: (s) => s.managerLevel >= 2, progress: (s) => `已升级 ${s.totalUpgradesBought}/5 次` },
   { id: 'm_auto', title: '购置「自动拆袋机」Lv.1', reward: 150, check: (s) => s.autoLv >= 1, progress: (s) => (s.autoLv >= 1 ? '已购置' : '点左栏 ¥320 购置') },
+  { id: 'm_bat5', title: '电池扩容升 Lv.5（省电I：每袋 2→1.8 活力）', reward: 200, check: (s) => (s.batteryLv || 0) >= 5, progress: (s) => `电池 Lv.${s.batteryLv || 0}/5` },
   { id: 'm_pairer3', title: '机械手升 Lv.3 解锁「智能摆阵」', reward: 260, check: (s) => s.pairerLv >= 3, progress: (s) => `机械手 Lv.${s.pairerLv}/3` },
   { id: 'm_ocean', title: '授权解锁「深海果冻」新货盘', reward: 500, check: (s) => s.unlocked.includes('ocean'), progress: (s) => `授权金 ¥${fmtCN(Math.min(s.cash, INC_SERIES_MAP.ocean.unlockCost))}/${fmtCN(INC_SERIES_MAP.ocean.unlockCost)}` },
   { id: 'm_mg3', title: '累计升级 14 次，晋升主播 Lv.3', reward: 800, check: (s) => s.managerLevel >= 3, progress: (s) => `已升级 ${s.totalUpgradesBought}/14 次` },

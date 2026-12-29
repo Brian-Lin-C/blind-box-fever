@@ -7,7 +7,7 @@ export interface ToyRecord {
   bestQ: number; // 0..4 历史最佳品相
 }
 
-export type UpgradeKey = 'auto' | 'pairer' | 'profit' | 'order' | 'shelfEff' | 'luck';
+export type UpgradeKey = 'auto' | 'pairer' | 'profit' | 'order' | 'shelfEff' | 'luck' | 'battery' | 'recharge';
 
 export interface BoardToy {
   uid: number;
@@ -103,6 +103,8 @@ export interface IncState {
   slotLv: number; // 废弃兼容字段
   orderLv: number; // 套餐拉客等级（大单占比提升）
   luckLv: number; // 欧气品控
+  batteryLv: number; // 电池扩容等级（活力上限与省电质变）
+  rechargeLv: number; // 极速快充等级（活力回复速度）
   branches: number;
   seriesId: SeriesId;
   preferSeriesId: SeriesId | 'all'; // 'all' = 顾客从已解锁系列中随机点单；否则指定只接某系列顾客
