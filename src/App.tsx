@@ -14,11 +14,13 @@ import {
   upgradeEffectInfo, checkManagerPromotions, makeOrderFromPreview, managerMult, tickQueueHeat, managerProgressToNext, upgradeCountForNextManagerLevel,
   fameProgress, fameTierInfo, FAME_PER_RARITY,
   maxEnergy, energyRegenPerSec, energyReserveForMachine, regenEnergy, seEnergyRecover, energyCostPerBag, stateYieldMult,
+  tryRhythmHit, tryBellEnergy, rhythmGainPreview,
 } from './inc/engine';
 import type { IncState, SpawnResult, UpgradeKey, PairResult } from './inc/types';
 import { liveSfx } from './live/sfx';
 import { DexModal } from './live/components/DexModal';
 import { TutorialGuide, type GuideStepView } from './components/TutorialGuide';
+import { RhythmMiniGame } from './components/RhythmMiniGame';
 import { InspectModal } from './live/components/InspectModal';
 import { RoomDecorModal } from './components/RoomDecorModal';
 import { buyRoomDecor, equipRoomDecor, equippedRoomDecor, roomDecorBonusPct, ROOM_DECOR_MAP } from './inc/roomDecor';
@@ -67,6 +69,8 @@ export function App() {
 
   // 视觉与交互状态
   const [selectedSlot, setSelectedSlot] = useState<number | null>(null);
+  const [rhythmOpen, setRhythmOpen] = useState(false);
+  const [bellGain, setBellGain] = useState<{ gain: number; tick: number } | null>(null);
   const [dragVisual, setDragVisual] = useState<DragVisual | null>(null);
   const [merges, setMerges] = useState<MergeFx[]>([]);
   const [floats, setFloats] = useState<FloatItem[]>([]);
@@ -597,6 +601,14 @@ export function App() {
     };
   }, [commit, doPairSlots, pushFloat]);
 
+  // 兜底释放按住连拆：松手在按钮外或窗口失焦时也确保停止连拆，不残留按住状态
+  useEffect(() => {
+    const release = () => { holdingManualRef.current = false; };
+    window.addEventListener('pointerup', release);
+    window.addEventListener('blur', release);
+    return () => { window.removeEventListener('pointerup', release); window.removeEventListener('blur', release); };
+  }, []);
+
   // 空格键拆袋
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
@@ -731,11 +743,32 @@ export function App() {
     pushFloat('点两只同底色的公仔碰对！', '#1f7a52', 50, 28, true);
   };
 
+  // 🎤 喊麦整活点击回能（引擎负责冷却/桶容上限与连击，UI 负责音效弹幕与即时刷新）
+  const handleRhythmPlay = useCallback((pos: number, combo: number) => {
+    const s = sRef.current;
+    const res = tryRhythmHit(s, pos, Date.now(), combo);
+    if (res.ok && res.gain > 0) {
+      if (res.grade === 'perfect') {
+        liveSfx.coin();
+        if (res.combo >= 2) pushDanmaku(`🎤 主播喊麦连击 ×${res.combo}！这波节奏太稳了！`, true);
+      } else if (res.grade === 'good') liveSfx.bell(4, false);
+      else liveSfx.click();
+      saveIncState(s);
+      commit();
+    } else if (res.grade !== 'cooldown') liveSfx.click();
+    return res;
+  }, [commit, pushDanmaku]);
+
   const ringBellManual = () => {
     liveSfx.unlockAudio();
     liveSfx.bell(8, true);
     triggerBellRing(false);
-    const fun = ['叮——！各位观众看过来！', '主播按铃卖萌中～', '老板快拆下一袋！', '铃铛一响，黄金万两！'];
+    const be = tryBellEnergy(sRef.current, Date.now());
+    if (be.ok && be.gain > 0) {
+      setBellGain({ gain: be.gain, tick: Date.now() });
+      commit();
+    }
+    const fun = be.ok ? [`叮——！拍铃回电 +${be.gain} 活力！`, '铃铛一响，精神回满～', '主播敲铃提提神，继续拆！'] : ['叮——！各位观众看过来！', '主播按铃卖萌中～', '老板快拆下一袋！'];
     pushDanmaku(fun[Math.floor(Math.random() * fun.length)], true);
   };
 
@@ -1022,7 +1055,8 @@ export function App() {
           </svg>
         </button>
 
-        <button onClick={ringBellManual} data-room-bell={rd.bellId} title="拍响呼唤铃！" className="flex w-16 flex-col items-center justify-center rounded-xl border-2 border-[#3b2a1e] bg-white/80 py-0.5 shadow-[2px_2px_0_#3b2a1e] active:scale-95">
+        <button onClick={ringBellManual} data-room-bell={rd.bellId} title="拍铃回活力：敲一下立即回复少量活力（1.5 秒冷却），想多回点可点上方「🎤整活」" className="relative flex w-16 flex-col items-center justify-center rounded-xl border-2 border-[#3b2a1e] bg-white/80 py-0.5 shadow-[2px_2px_0_#3b2a1e] active:scale-95">
+        {bellGain && <motion.span key={`mb-${bellGain.tick}`} initial={{ opacity: 1, y: 2 }} animate={{ opacity: 0, y: -12 }} transition={{ duration: 0.9 }} className="pointer-events-none absolute -top-2 right-0 text-[10px] font-black text-[#1d8a5b]">+{bellGain.gain}⚡</motion.span>}
         <motion.div key={bellFx.tick} initial={bellFx.tick > 0 ? { scaleY: 1.2, y: -2 } : false} animate={{ scaleY: 1, y: 0 }} transition={{ type: 'spring', stiffness: 700, damping: 14 }} className="h-8 w-9">
         <svg viewBox="0 0 80 64" className="h-full w-full">
         <defs>
@@ -1039,7 +1073,7 @@ export function App() {
         <ellipse cx="40" cy="14" rx="10" ry="5" fill={rd.bell.btn} stroke="#3b2a1e" strokeWidth="2" />
         </svg>
           </motion.div>
-          <span className="text-[9px] font-black text-[#6b5135]">按铃</span>
+          <span className="text-[9px] font-black text-[#1d8a5b]">拍铃回电</span>
         </button>
 
         <div className="flex w-[76px] flex-col justify-center gap-1">
@@ -1294,11 +1328,29 @@ export function App() {
               </div>
               <div className="flex shrink-0 items-center gap-1 text-[10px] font-black">
                 <span className="rounded bg-white/85 px-1 py-0.5 text-[#166b46]" title="当前每拆 1 袋消耗的活力（电池升级可降）">耗{eCost}</span>
-                <span className="text-[#1d8a5b]">+{regenRate.toFixed(2)}/s</span>
+                <span className="hidden text-[#1d8a5b] md:inline">+{regenRate.toFixed(2)}/s</span>
                 <span className="hidden rounded bg-[#fef3c7] px-1.5 py-0.5 text-[#92400e] sm:inline" title="拆出大隐藏立即回复这么多活力，可超充">大隐藏+{seHeal}</span>
-                {machineSaving && <span className="rounded bg-[#ffe4a8] px-1.5 py-0.5 text-[#92400e]" title="活力低于半桶：收益效率低于 75%，电池/快充升级或大隐藏超充可快速提升">状态效率 {Math.round(stateYieldMult(s) * 100)}%</span>}
+                {machineSaving && <span className="hidden rounded bg-[#ffe4a8] px-1.5 py-0.5 text-[#92400e] lg:inline" title="活力低于半桶：状态收益效率打折中，点右侧「🎤整活」或电池/快充升级可快速提升">效率 {Math.round(stateYieldMult(s) * 100)}%</span>}
               </div>
+              <button
+                data-open-rhythm="true"
+                onClick={() => { liveSfx.unlockAudio(); liveSfx.click(); setRhythmOpen((v) => !v); }}
+                title="整活回活力：活力低不用干等！点开玩喊麦节奏小游戏手动回活力（不暂停直播）"
+                className={`shrink-0 rounded-xl border-2 border-[#3b2a1e] px-2 py-0.5 text-[11px] font-black shadow-[2px_2px_0_#3b2a1e] transition active:translate-y-0.5 ${lowEnergy ? 'bg-[#ffd84d] text-[#7c4a03]' : 'bg-[#fff4cc] text-[#5b4329]'}`}
+              >{rhythmOpen ? '🎤 收起' : '🎤 整活'}</button>
             </div>
+
+            <AnimatePresence>
+              {rhythmOpen && (
+                <RhythmMiniGame
+                  energy={s.energy}
+                  maxE={maxE}
+                  preview={rhythmGainPreview(s)}
+                  onPlay={handleRhythmPlay}
+                  onClose={() => setRhythmOpen(false)}
+                />
+              )}
+            </AnimatePresence>
 
             <AnimatePresence mode="wait">
               {curOrder ? (
@@ -1532,7 +1584,8 @@ export function App() {
                   </button>
 
                   {/* 呼唤铃（按铃） */}
-                  <button onClick={ringBellManual} data-room-bell={rd.bellId} title="拍响呼唤铃！（加拆时也会自动敲铃）" className="relative flex w-full flex-col items-center rounded-xl py-0.5 transition active:scale-95">
+                  <button onClick={ringBellManual} data-room-bell={rd.bellId} title="拍铃回活力：敲一下回复少量活力（1.5 秒冷却；加拆时也会自动敲铃）" className="relative flex w-full flex-col items-center rounded-xl py-0.5 transition active:scale-95">
+                    {bellGain && <motion.span key={`db-${bellGain.tick}`} initial={{ opacity: 1, y: 2 }} animate={{ opacity: 0, y: -14 }} transition={{ duration: 0.9 }} className="pointer-events-none absolute -top-1 right-0 z-10 rounded bg-[#e9f9f0] px-1 text-[10px] font-black text-[#1d8a5b]">+{bellGain.gain}⚡</motion.span>}
                     {bellFx.showRing && (
                       <motion.div
                         key={`ring-${bellFx.tick}`}
@@ -1565,7 +1618,7 @@ export function App() {
                           <ellipse cx="40" cy="14" rx="10" ry="5" fill={rd.bell.btn} stroke="#3b2a1e" strokeWidth="2" />
                       </svg>
                     </motion.div>
-                    <span className="text-[9px] font-black text-[#6b5135]">呼唤铃（点我敲）</span>
+                    <span className="text-[9px] font-black text-[#1d8a5b]">呼唤铃回电</span>
                   </button>
 
                   {/* 自动机/机械手状态小徽章（点击快捷购买升级） */}
@@ -2069,7 +2122,7 @@ export function App() {
         } else if (tutorialStep === 4) {
           guideMap[4] = { title: '买升级晋升主播', body: '左栏升级工坊开张啦！点这里买下【配对机械手】帮你自动碰对。左栏主播等级靠买升级与结单涨经验晋升，能解锁更多系统！', targetSelector: '[data-tut-buy-pairer]', placement: 'right' };
         } else {
-          guideMap[5] = { title: '', body: '上岗成功！记住：①活力越足收益效率越高，电池快充养状态、大隐藏回能超充；②高货涨人气，人气带来大单；③每袋都有出货金，碰同底色提成更高！', placement: 'center', showNextButton: true, nextLabel: '开始正式营业！' };
+          guideMap[5] = { title: '', body: '上岗成功！①活力低点上方「🎤整活」玩喊麦回血（拍铃也回电），不用干等；②高货涨人气拿高分成；③每袋有出货金，碰同色提成更高！', placement: 'center', showNextButton: true, nextLabel: '开始正式营业！' };
         }
         const gv = guideMap[tutorialStep] || guideMap[5];
         return (

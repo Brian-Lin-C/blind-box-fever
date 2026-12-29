@@ -208,6 +208,61 @@ export function stateYieldMult(s: IncState): number {
   const r = Math.min(2.0, Math.max(0, s.energy / cap)); // 超充最多按 200% 桶容计入状态效率
   return Math.round((0.5 + 0.5 * r) * 1000) / 1000; // 空电 50% · 半桶 75% · 满桶 100% · 两倍超充 150%，窄带稳定
 }
+// ================= 手动回血：喊麦整活节奏小游戏 & 呼唤铃微回能（只回普通桶不灌超充，纯挂机/离线不受影响） =================
+export const RHYTHM_COOLDOWN_MS = 450;
+export const BELL_ENERGY_COOLDOWN_MS = 1500;
+export const RHYTHM_ZONES = { perfectStart: 0.42, perfectEnd: 0.58, goodStart: 0.28, goodEnd: 0.72 } as const;
+
+/** 整活各档基础回能预览（小桶前期回能占比高解决硬等；大桶后期占比低不抢电池/快充升级价值） */
+export function rhythmGoodGain(s: IncState): number { return Math.round((1.2 + maxEnergy(s) * 0.02) * 10) / 10; }
+export function rhythmPerfectGain(s: IncState, combo = 0): number { return Math.round((rhythmGoodGain(s) * 1.7 + Math.min(2, combo * 0.3)) * 10) / 10; }
+export function rhythmGainPreview(s: IncState): { perfect: number; good: number; miss: number } {
+  const good = rhythmGoodGain(s);
+  const perfect = rhythmPerfectGain(s, 0);
+  const miss = Math.max(0.8, Math.round(good * 0.4 * 10) / 10);
+  return { perfect, good, miss };
+}
+
+export type RhythmGrade = 'perfect' | 'good' | 'miss' | 'cooldown' | 'full';
+export function evaluateRhythmGrade(pos: number): 'perfect' | 'good' | 'miss' {
+  const p = Math.max(0, Math.min(1, pos));
+  if (p >= RHYTHM_ZONES.perfectStart && p <= RHYTHM_ZONES.perfectEnd) return 'perfect';
+  if (p >= RHYTHM_ZONES.goodStart && p <= RHYTHM_ZONES.goodEnd) return 'good';
+  return 'miss';
+}
+
+/** 喊麦整活点击回能：Perfect 攒连击加成、Good 保持连击、偏出清零但仍有保底回能 */
+export function tryRhythmHit(s: IncState, pos: number, now = Date.now(), combo = 0): { ok: boolean; gain: number; grade: RhythmGrade; combo: number } {
+  regenEnergy(s, now);
+  const grade = evaluateRhythmGrade(pos);
+  if (now - (s.lastRhythmAt || 0) < RHYTHM_COOLDOWN_MS - 1e-6) return { ok: false, gain: 0, grade: 'cooldown', combo };
+  const cap = maxEnergy(s);
+  if (s.energy >= cap - 0.01) return { ok: false, gain: 0, grade: 'full', combo };
+  s.lastRhythmAt = now;
+  const prev = rhythmGainPreview(s);
+  let gain = prev.miss, nextCombo = 0;
+  if (grade === 'perfect') { gain = rhythmPerfectGain(s, combo); nextCombo = combo + 1; }
+  else if (grade === 'good') { gain = prev.good; nextCombo = combo; }
+  const before = s.energy;
+  s.energy = Math.round(Math.min(cap, s.energy + gain) * 100) / 100; // 不超过桶容，超充留给大隐藏
+  s.lastEnergyAt = now; // 对齐自然回能基准时间，防止重复结算
+  return { ok: true, gain: Math.round((s.energy - before) * 100) / 100, grade, combo: nextCombo };
+}
+
+export function bellEnergyGain(s: IncState): number { return Math.round((1.2 + maxEnergy(s) * 0.012) * 10) / 10; }
+/** 呼唤铃微回能：拍铃顺手回一点状态（1.5 秒冷却，不超过桶容） */
+export function tryBellEnergy(s: IncState, now = Date.now()): { ok: boolean; gain: number } {
+  regenEnergy(s, now);
+  if (now - (s.lastBellEnergyAt || 0) < BELL_ENERGY_COOLDOWN_MS - 1e-6) return { ok: false, gain: 0 };
+  const cap = maxEnergy(s);
+  if (s.energy >= cap - 0.01) return { ok: false, gain: 0 };
+  s.lastBellEnergyAt = now;
+  const before = s.energy;
+  s.energy = Math.round(Math.min(cap, s.energy + bellEnergyGain(s)) * 100) / 100;
+  s.lastEnergyAt = now;
+  return { ok: true, gain: Math.round((s.energy - before) * 100) / 100 };
+}
+
 export function queuePreviewCap(s: IncState): number { return fameTierInfo(s).queueCap; }
 
 // ================= 速率与倍率 =================

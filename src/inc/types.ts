@@ -93,7 +93,7 @@ export interface IncState {
   version: number;
   cash: number;
   fame: number; // 直播间人气值（拆出隐藏/高货获得，只增不减，决定单量与单质量）
-  energy: number; // 活力值（拆 1 袋耗 1 点，低于上限随时间回复，大隐藏大补可超充，超充不自然消耗）
+  energy: number; // 活力值（拆袋耗能，低于桶容随时间回复；大隐藏回血可超充突破桶容；手动整活/拍铃回能不超过桶容）
   lastEnergyAt: number; // 上次结算活力时间戳（ms）
   totalEarned: number;
   lifetimeBags: number;
@@ -110,8 +110,10 @@ export interface IncState {
   branches: number;
   seriesId: SeriesId;
   preferSeriesId: SeriesId | 'all'; // 'all' = 顾客从已解锁系列中随机点单；否则指定只接某系列顾客
-  managerLevel: number; // 主播等级（靠累计购买升级次数晋升，解锁新工坊项且全场收益加成）
-  totalUpgradesBought: number; // 累计购买升级次数（晋升主播的硬指标）
+  managerLevel: number; // 主播等级（靠主播经验晋升：买升级+5经验、结单+2经验，解锁新升级与收益加成）
+  totalUpgradesBought: number; // 累计购买升级次数（每次+5主播经验）
+  lastRhythmAt?: number; // 上次喊麦整活回能时间戳（防过快连点冷却）
+  lastBellEnergyAt?: number; // 上次呼唤铃回能时间戳（冷却）
   unlocked: SeriesId[];
   toys: Record<string, ToyRecord>;
   decorOwned: string[];
