@@ -10,10 +10,10 @@ import {
   applyOffline, checkMilestones, ensureCurrentOrder, tryFinishOrder, orderEstimatedTotal,
   autoRate, pairerInterval, totalIncomePerSec, shelfIncomePerSec, getShelfSlots,
   INC_MILESTONES, branchMult, BOARD_SLOTS, INC_SAVE_KEY, canPairItems, BOARD_LINES, orderShowcaseBonus,
-  autoBagsPerAction, mechanicalActionsPerTurn, armSmartStep, isUpgradeUnlocked, UPGRADE_UNLOCK_MANAGER_LV,
+  autoBagsPerAction, mechanicalActionsPerTurn, armSmartStep, isUpgradeUnlocked, UPGRADE_UNLOCK_MANAGER_LV, MAX_BRANCHES,
   upgradeEffectInfo, checkManagerPromotions, makeOrderFromPreview, managerMult, tickQueueHeat, managerProgressToNext, upgradeCountForNextManagerLevel,
   fameProgress, fameTierInfo, FAME_PER_RARITY,
-  maxEnergy, energyRegenPerSec, energyReserveForMachine, regenEnergy, seEnergyRecover, energyCostPerBag,
+  maxEnergy, energyRegenPerSec, energyReserveForMachine, regenEnergy, seEnergyRecover, energyCostPerBag, stateYieldMult,
 } from './inc/engine';
 import type { IncState, SpawnResult, UpgradeKey, PairResult } from './inc/types';
 import { liveSfx } from './live/sfx';
@@ -353,14 +353,12 @@ export function App() {
     ensureCurrentOrder(s);
     if (!s.currentOrder || s.currentOrder.queue <= 0) return false;
     regenEnergy(s, Date.now());
-    if (s.energy + 1e-9 < energyCostPerBag(s)) {
+    if (s.energy < maxEnergy(s) * 0.5) {
       const now = Date.now();
-      if (now - lastNoEnergyToastRef.current > 1600) {
+      if (now - lastNoEnergyToastRef.current > 2600) {
         lastNoEnergyToastRef.current = now;
-        pushFloat(`🔋 活力回能中… 大隐藏+${seEnergyRecover(s)}大补！`, '#b45309', 50, 30, true);
+        pushFloat(`🔋 活力偏低效率打折 · 大隐藏+${seEnergyRecover(s)}超充！`, '#b45309', 50, 30, false);
       }
-      commit();
-      return false;
     }
     liveSfx.unlockAudio();
     liveSfx.rip(Math.floor(Math.random() * 5));
@@ -429,7 +427,7 @@ export function App() {
       // 弹窗打开时机器先歇口气，回来状态不乱
       if (regenEnergy(s, nowMs)) dirty = true; // 活力按真实时间持续回复
       if (!modalOpenRef.current && s.currentOrder) {
-        // 自动拆袋机：每次动作按双管/三管质变拆多袋！
+        // 自动拆袋机：按当前等级速度线性拆袋（每次 1 袋）
         if (s.autoLv > 0) {
           spawnAccRef.current += autoRate(s) * dt;
           let turns = 0;
@@ -454,16 +452,17 @@ export function App() {
           }
         }
 
-        // 配对机械手：智能碰对 + Lv.3 自动摆阵挪公仔 + Lv.5 双爪一次两步！
+        // 配对机械手：智能碰对 + Lv.3 自动摆阵挪公仔 + Lv.10 双爪一次两步！
         if (s.pairerLv > 0) {
           pairAccRef.current += dt;
           const interval = pairerInterval(s);
           if (pairAccRef.current >= interval) {
-            pairAccRef.current = 0;
             const turns = mechanicalActionsPerTurn(s);
+            let acted = false;
             for (let t = 0; t < turns; t++) {
               const step = armSmartStep(s, comboRef.current);
               if (!step) break;
+              acted = true;
               if (step.type === 'pair') {
                 playPairSuccess(step.res, true);
               } else {
@@ -473,6 +472,7 @@ export function App() {
               }
               dirty = true;
             }
+            pairAccRef.current = acted ? 0 : interval * 0.5; // 做完动作重新计时；桌上暂时没活干保留半拍，落新袋后快速接上，不空睡一整轮
           }
         }
       }
@@ -657,9 +657,9 @@ export function App() {
   const fp = fameProgress(s);
   const maxE = maxEnergy(s);
   const regenRate = energyRegenPerSec(s);
-  const machineSaving = s.autoLv > 0 && s.energy < energyReserveForMachine(s);
+  const machineSaving = s.energy < maxE * 0.5; // 低于半桶充沛线（活力效率打折）
   const eCost = energyCostPerBag(s);
-  const lowEnergy = s.energy + 1e-9 < eCost;
+  const lowEnergy = s.energy < maxE * 0.5;
   const overcharge = s.energy > maxE + 0.01;
   const energyPct = Math.max(0, Math.min(100, (s.energy / maxE) * 100));
   const seHeal = seEnergyRecover(s);
@@ -1043,7 +1043,7 @@ export function App() {
         </button>
 
         <div className="flex w-[76px] flex-col justify-center gap-1">
-          <button onClick={() => handleBuyUpgrade('auto', 1)} className={`rounded-md border border-[#3b2a1e] px-1 py-0.5 text-center text-[10px] font-black ${s.autoLv > 0 ? (machineSaving ? 'bg-[#ffe4a8]' : 'bg-[#bfead7]') : 'bg-[#efe7da]'}`} title={machineSaving ? `自动拆袋机省电中：活力低于 25% 省电刻度线时把电留给手动拆，大隐藏+${seHeal}可唤醒（点击升级）` : '自动拆袋机（点击购买/升级）'}>🤖机{s.autoLv}/{UPGRADE_MAX_LV.auto}</button>
+          <button onClick={() => handleBuyUpgrade('auto', 1)} className={`rounded-md border border-[#3b2a1e] px-1 py-0.5 text-center text-[10px] font-black ${s.autoLv > 0 ? (machineSaving ? 'bg-[#ffe4a8]' : 'bg-[#bfead7]') : 'bg-[#efe7da]'}`} title={machineSaving ? `活力低于半桶充沛线：出货与提成效率打折中，大隐藏+${seHeal}可超充拉满（点击升级）` : '自动拆袋机（点击购买/升级）'}>🤖机{s.autoLv}/{UPGRADE_MAX_LV.auto}</button>
           <button onClick={() => handleBuyUpgrade('pairer', 1)} className={`rounded-md border border-[#3b2a1e] px-1 py-0.5 text-center text-[10px] font-black ${s.pairerLv > 0 ? 'bg-[#ffd84d]' : 'bg-[#efe7da]'}`} title="配对机械手（点击购买/升级）">🦾手{s.pairerLv}/{UPGRADE_MAX_LV.pairer}</button>
         </div>
       </div>
@@ -1127,9 +1127,9 @@ export function App() {
           <div className="shrink-0 border-b-2 border-[#3b2a1e] bg-[#ffeef5] px-3 py-2">
             <div className="flex items-center justify-between text-[11px] font-black">
               <span>主播 Lv.{s.managerLevel} <span className="text-[#e8503a]">(全场+{Math.round((managerMult(s) - 1) * 100)}%)</span></span>
-              <span className="text-[10px] text-[#7d1d4d]">{s.managerLevel >= 15 ? '已满级' : `再买 ${managerProgressToNext(s).need - managerProgressToNext(s).cur} 级晋升`}</span>
+              <span className="text-[10px] text-[#7d1d4d]">{s.managerLevel >= 15 ? '已满级' : `经验差 ${Math.ceil(managerProgressToNext(s).need - managerProgressToNext(s).cur)} 晋升`}</span>
             </div>
-            <div className="mt-1 h-2 overflow-hidden rounded-full border border-[#3b2a1e] bg-white">
+            <div className="mt-1 h-2 overflow-hidden rounded-full border border-[#3b2a1e] bg-white" title="主播经验：买 1 次升级 +5 经验，结 1 单 +2 经验（升级全满也能靠结单继续晋升）">
               <div className="h-full bg-gradient-to-r from-[#e8503a] to-[#ffb703]" style={{ width: `${Math.min(100, (managerProgressToNext(s).cur / Math.max(1, managerProgressToNext(s).need)) * 100)}%` }} />
             </div>
           </div>
@@ -1203,7 +1203,7 @@ export function App() {
               return (
                 <div className="rounded-xl border border-dashed border-[#a8957c] bg-[#f3ede2] px-2.5 py-2 text-[10px] font-bold text-[#6b5b4b]">
                   <div className="font-black text-[#7d5a2b]">🔒 主播 Lv.{minLv} 解锁：{names}</div>
-                  <div className="mt-0.5">多买上方升级晋升主播即可自动解锁</div>
+                  <div className="mt-0.5">买升级（+5经验）或结单（+2经验）晋升主播解锁</div>
                 </div>
               );
             })()}
@@ -1256,7 +1256,7 @@ export function App() {
               <span className="hidden max-w-[160px] shrink-0 truncate text-[10px] font-black text-[#b83a2a] md:inline" title={fp.next ? fp.next.unlockText : ''}>{fp.next ? `下档：${fp.next.unlockText}` : ''}</span>
               <div className="hidden shrink-0 items-center gap-2 text-[10px] font-black text-[#5b4329] sm:flex">
                 <span className="rounded bg-white/85 px-1.5 py-0.5" title="人气控制单量：排队人数、交接速度与每单加购袋上限">单量：排{fp.tier.queueCap}人·交接{(fp.tier.restMs / 1000).toFixed(1)}s</span>
-                <span className="rounded bg-white/85 px-1.5 py-0.5" title="人气控制单质量：更大套餐与小费比例">小费+{Math.round(fp.tier.tipAdd * 100)}%</span>
+                <span className="rounded bg-white/85 px-1.5 py-0.5" title="平台人气订单分成：乘在所有订单收入上，人气越高每单越赚钱！">分成×{fp.tier.orderMult.toFixed(2)}</span>
               </div>
               <button
                 onClick={() => setShowRoute(true)}
@@ -1273,7 +1273,7 @@ export function App() {
               data-overcharge={overcharge ? '1' : '0'}
               data-machine-saving={machineSaving ? '1' : '0'}
               className="sticker-panel flex items-center gap-2 rounded-2xl bg-[#f2fbf5] px-2.5 py-1"
-              title={`活力规则：当前每拆 1 袋耗 ${eCost} 活力（基础 2 点，电池扩容升级可省电，最低 1 点；手动和自动机都耗）；低于上限随时间回复（当前 +${regenRate.toFixed(2)}/秒，极速快充升级提速）；大隐藏 +${seHeal} 活力可超充（超充不消失）。左侧刻度是 25% 省电保护线：机器不会拆穿储备电，跌破时自动歇工省电、把电留给你手动拆！`}
+              title={`活力与效率规则：每拆 1 袋耗 ${eCost} 活力（电池省电，快充 +${regenRate.toFixed(2)}/秒回到桶满）。当前状态效率 ${Math.round(stateYieldMult(s) * 100)}%（作用于每袋出货金与碰对提成）：空电 50%、半桶 75%、满桶 100%、超充最高 150%！大隐藏 +${seHeal} 活力回血直接拉高状态效率！`}
             >
               <div className="flex shrink-0 items-center gap-1 text-xs font-black">
                 <span className="rounded-lg border border-[#3b2a1e] bg-[#6ee7b7] px-1.5 py-0.5 text-[11px] text-[#3b2a1e]">🔋 活力</span>
@@ -1289,14 +1289,14 @@ export function App() {
                   }`}
                   style={{ width: `${energyPct}%` }}
                 />
-                {/* 25% 机器省电保护线刻度 */}
-                <div className="pointer-events-none absolute inset-y-0 left-[25%] w-[3px] bg-[#3b2a1e]" title="25% 机器省电保护线" />
+                {/* 50% 半桶充沛线刻度 */}
+                <div className="pointer-events-none absolute inset-y-0 left-[50%] w-[3px] bg-[#3b2a1e]" title="50% 半桶充沛线（高于此线收益效率接近满值）" />
               </div>
               <div className="flex shrink-0 items-center gap-1 text-[10px] font-black">
                 <span className="rounded bg-white/85 px-1 py-0.5 text-[#166b46]" title="当前每拆 1 袋消耗的活力（电池升级可降）">耗{eCost}</span>
                 <span className="text-[#1d8a5b]">+{regenRate.toFixed(2)}/s</span>
                 <span className="hidden rounded bg-[#fef3c7] px-1.5 py-0.5 text-[#92400e] sm:inline" title="拆出大隐藏立即回复这么多活力，可超充">大隐藏+{seHeal}</span>
-                {machineSaving && <span className="rounded bg-[#ffe4a8] px-1.5 py-0.5 text-[#92400e]" title="桶内活力低于 25% 省电保护线：自动拆袋机省电歇工，把储备电留给你手动拆">机器省电中</span>}
+                {machineSaving && <span className="rounded bg-[#ffe4a8] px-1.5 py-0.5 text-[#92400e]" title="活力低于半桶：收益效率低于 75%，电池/快充升级或大隐藏超充可快速提升">状态效率 {Math.round(stateYieldMult(s) * 100)}%</span>}
               </div>
             </div>
 
@@ -1431,7 +1431,7 @@ export function App() {
                           <span>「{summary.customerName}」的包裹已打包寄出！</span>
                         </div>
                         <div className="mt-0.5 text-[11px] font-bold text-[#2b6b4f]">
-                          套餐底金 ¥{fmtCN(summary.baseFee)} + 碰对提成 ¥{fmtCN(summary.pairCash)} + 小费杂项 ¥{fmtCN(summary.tip + summary.leftover)}（共拆 {summary.bags} 袋）
+                          底金 ¥{fmtCN(summary.baseFee)} + 出货 ¥{fmtCN(summary.bagFee || 0)} + 提成 ¥{fmtCN(summary.pairCash)} + 小费杂项 ¥{fmtCN(summary.tip + summary.leftover)}（共拆 {summary.bags} 袋）
 
                           <span className="ml-1.5 inline-block rounded border border-[#e8503a] bg-[#fff4cc] px-1.5 py-0 text-[10px] font-black text-[#e8503a]">🔥 本单高货涨人气 +{fmtCN(summary.fameGained || 0)}</span>
                         </div>
@@ -1572,7 +1572,7 @@ export function App() {
                   <div className="flex w-full items-center justify-center gap-1">
                     <button
                       onClick={() => handleBuyUpgrade('auto', 1)}
-                      title={machineSaving ? `自动拆袋机省电中：活力低于 25% 把电留给手动拆，大隐藏+${seHeal}唤醒（点击升级）` : `自动拆袋机 Lv.${s.autoLv}（点击购买/升级）`}
+                      title={machineSaving ? `活力低于半桶充沛线：出货与提成效率打折中，大隐藏+${seHeal}超充拉满（点击升级）` : `自动拆袋机 Lv.${s.autoLv}（点击购买/升级）`}
                       className={`sticker-tag flex items-center gap-0.5 rounded-md px-1 py-0.5 text-[9px] font-black ${s.autoLv > 0 ? (machineSaving ? 'bg-[#ffe4a8]' : 'bg-[#bfead7]') : 'bg-[#efe7da] opacity-75'}`}
                     >
                       {machineSaving ? '⚡省' : '🤖'}{s.autoLv}
@@ -1714,10 +1714,10 @@ export function App() {
                 className={`mobile-hold-btn w-full shrink-0 rounded-2xl px-4 py-2 xl:py-2.5 text-center select-none touch-none lg:px-6 ${lowEnergy ? 'sticker-btn-cream' : 'sticker-btn-coral'}`}
               >
                 <div className="text-lg font-black tracking-wide">
-                  {lowEnergy ? `🔋 活力回能中…（${Math.floor(s.energy)} 点）` : `📦 拆盲袋上桌！（本单待拆 ${curOrder.queue} 袋）`}
+                  {lowEnergy ? `📦 疲惫拆袋（待拆 ${curOrder.queue} 袋）` : `📦 拆盲袋上桌！（本单待拆 ${curOrder.queue} 袋）`}
                 </div>
                 <div className={`text-[10px] font-bold lg:text-[11px] ${lowEnergy ? 'text-[#8a5a08]' : 'text-[#ffe8df]'}`}>
-                  {lowEnergy ? `每秒回 +${regenRate.toFixed(2)} · 出大隐藏 +${seHeal} 立即超充` : `拆 1 袋耗 ${eCost} 活力 · 大隐藏回 +${seHeal} 活力！`}
+                  {lowEnergy ? `当前收益效率 ${Math.round(stateYieldMult(s) * 100)}%（满桶100%）· 出大隐藏 +${seHeal} 回血` : `拆 1 袋耗 ${eCost} 活力 · 收益效率 ${Math.round(stateYieldMult(s) * 100)}%（满桶100%）`}
                 </div>
               </button>
             ) : curOrder ? (
@@ -1893,8 +1893,8 @@ export function App() {
               {/* 接单模式切换 */}
               <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-[#3b2a1e] bg-[#fff4cc] p-3">
                 <div>
-                  <div className="text-xs font-black">当前接单模式：{s.preferSeriesId === 'all' ? '🎲 随机点单（已解锁系列随机挑选）' : `📌 指定只接「${INC_SERIES_MAP[s.preferSeriesId].name}」`}</div>
-                  <div className="text-[11px] font-bold text-[#7d6b58]">随机点单每单像开盲盒；想攒钱更快可指定只接袋价高的系列！</div>
+                  <div className="text-xs font-black">当前接单模式：{s.preferSeriesId === 'all' ? '🎲 随机点单（平台推流：结算 ×2 + 人气 +35%）' : `📌 指定只接「${INC_SERIES_MAP[s.preferSeriesId].name}」（小圈子专场）`}</div>
+                  <div className="text-[11px] font-bold text-[#7d6b58]">🎲 随机点单（默认推荐）：平台官方推流扶持，订单税前收入整体 ×2 且人气获取 +35%，赚钱涨人气两开花！📌 指定系列：只接该系列小圈子订单（不享平台推流补贴），适合定向刷某系列图鉴、品相与大隐藏收藏！</div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <button
@@ -1996,9 +1996,9 @@ export function App() {
                 <button onClick={() => setShowRoute(false)} className="sticker-btn h-8 w-8 rounded-lg">×</button>
               </div>
               <p className="mt-3">1️⃣ <b>钱是怎么赚的？（一眼看懂）</b>：顾客买套餐点系列（如「拍 1 拆 8」森林货盘），你拆袋、碰对，直到<b>待拆袋清零且桌上没有同底色对子</b>就自动打包发货收钱！每单收入 = <b>套餐底金</b>（袋数 × 袋价）+ <b>碰对提成</b> + <b>人气小费</b>，小票上的「本单预计收入」会实时跳动上涨。</p>
-              <p className="mt-2">2️⃣ <b>隐藏款 / 高货有什么用？（涨人气 + 大隐藏回血！）</b>：SR、离谱款、小隐藏、大隐藏拆出来会<b>自动摆上镜头展示架</b>给观众看（不占对碰位置），观众围观直接涨<b>人气值</b>：<b>小隐藏 +32、大隐藏 +180</b>（SR +3、怪款 +2）；<b>大隐藏还会额外恢复 50 点活力</b>！</p>
-              <p className="mt-2">🔋 <b>活力值核心经济（围绕活力做升级！）</b>：开局桶小（上限 40）、每拆 1 袋耗 <b>2 点活力</b>（手动和自动机都耗），自然回电较慢——靠左栏两条<b>活力升级线</b>养成：<b>🔋 电池扩容</b>（加桶上限，Lv.5/10/15/20 四档省电把单袋能耗一路降到 1 点）与 <b>⚡ 极速快充</b>（主播 Lv.2 解锁，每级加回能速度）！桶内低于上限随时间回能；<b>大隐藏直接 +50 活力且可超充</b>（超过上限的超充部分不会自动消失）。<b>机器省电</b>：活力条 25% 刻度线是机器的省电底线，不会把储备电拆光，留给你手动拆！</p>
-              <p className="mt-2">3️⃣ <b>人气值管什么？（单量 + 单质量！）</b>：人气升到新档位会实实在在改变后面的订单——<b>单量</b>：排队顾客从 3 人涨到 6 人、交接速度加快、每单加购袋上限变高；<b>单的质量</b>：逐步解锁 <b>17 袋加量 → 淘汰 6 袋小穷单 → 30 袋豪单 → 45 袋端箱</b>，人气小费还会越来越高！看小票上方「🔥 人气条」就知道下一档解锁什么。</p>
+              <p className="mt-2">2️⃣ <b>隐藏款 / 高货有什么用？（涨人气 + 大隐藏回血！）</b>：SR、离谱款、小隐藏、大隐藏拆出来会<b>自动摆上镜头展示架</b>给观众看（不占对碰位置），观众围观直接涨<b>人气值</b>：<b>小隐藏 +32、大隐藏 +180</b>（SR +3、怪款 +2）；<b>大隐藏还会直接回一大口活力</b>（把活力效率往上拉，活力越满状态效率越高）！</p>
+              <p className="mt-2">🔋 <b>活力值核心经济（状态越好越赚钱！）</b>：每拆 1 袋耗活力（初始 2 点，电池升级省电）。<b>活力决定状态效率</b>（作用于每袋出货金与碰对提成，绝不卡死拆袋）：空电 50%、半桶 75%、满桶 100%、超充最高 150%！<b>🔋 电池扩容</b>（每级全店收益 +1.6% 且扩桶省电、大隐藏多回血）、<b>⚡ 极速快充</b>（每级全店收益 +1.4% 且回能更快）、<b>🍀 欧气品控</b>（大隐藏狂掉、回血与人气一起飞）三线联动养活力！</p>
+              <p className="mt-2">3️⃣ <b>人气值管什么？（单量 + 单质量！）</b>：人气升到新档位会实实在在改变后面的订单——<b>单量</b>：排队顾客从 3 人涨到 6 人、交接速度加快、每单加购袋上限变高；<b>单的质量</b>：逐步解锁 <b>17 袋加量 → 淘汰 6 袋小穷单 → 30 袋豪单 → 45 袋端箱</b>，而且每升一档都直接加<b>平台订单分成倍率</b>（顶栏人气条「分成 ×N」），人气越高每单越值钱！看小票上方「🔥 人气条」就知道下一档解锁什么。</p>
               <p className="mt-2">4️⃣ <b>核心循环：碰一对，加拆 1 袋！</b>只有<b>同衬卡底色</b>的两只才能碰（拖一起或点两只），碰一对立刻<b>加拆 1 袋</b>回队列；拆中客人许愿色也 <b>+1 袋</b>、桌面碰光「清台」<b>+3 袋</b>（都受每单「加袋上限」封顶，人气越高上限越宽）。</p>
               <p className="mt-2">5️⃣ <b>牌型与放置</b>：同底色同款公仔提成 <b>×1.6</b>；横/竖/斜连续 3 格同底色触发<b>三连大满贯</b>（一次消 3 只、<b>加拆 2 袋</b>、高倍提成还加小费）。买「配对机械手」自动碰对，买「自动拆袋机」自动拆袋，轻松挂机！</p>
               <button onClick={() => setShowRoute(false)} className="sticker-btn-coral mt-4 w-full rounded-xl py-2 font-black">明白啦！</button>
@@ -2027,14 +2027,14 @@ export function App() {
         <div className="fixed inset-0 z-[115] flex items-center justify-center bg-[#3b2a1e]/45 p-4 backdrop-blur-[2px]" onClick={(e) => { if (e.target === e.currentTarget) setBranchOpen(false); }}>
           <div className="sticker-panel w-full max-w-sm rounded-3xl bg-[#fff8f9] p-6 text-center">
             <h3 className="text-lg font-black">🏪 连锁分店扩张</h3>
-            <p className="mt-2 text-xs font-bold text-[#6b5135]">目前已开 {s.branches} 家分店 · 全场所有收益倍率 <b className="text-[#e8503a]">×{bMult}</b></p>
-            <p className="mt-1 text-xs font-bold text-[#7d6b58]">开下一家分店全店收益永久再 +80%！图鉴、装修、升级全部保留。</p>
+            <p className="mt-2 text-xs font-bold text-[#6b5135]">目前已开 {s.branches}/{MAX_BRANCHES} 家分店 · 分店收益加成合计 <b className="text-[#e8503a]">+{Math.round((bMult - 1) * 100)}%</b></p>
+            <p className="mt-1 text-xs font-bold text-[#7d6b58]">每开一家分店，全场所有收益（订单+店租）永久 +20%（按基础加算：如 2 家共 +40%、3 家共 +60%）！图鉴、装修、升级全部保留。</p>
             <button
-              disabled={s.cash < bCost}
-              onClick={() => { if (buyBranch(sRef.current)) { liveSfx.se(); showBanner(`🏪 第 ${sRef.current.branches} 家分店开业！全店收益再 +80%！`, 'gold'); commit(); setBranchOpen(false); } }}
-              className={`mt-4 w-full rounded-2xl py-2.5 text-sm font-black ${s.cash >= bCost ? 'sticker-btn-coral' : 'sticker-btn'}`}
+              disabled={s.cash < bCost || s.branches >= MAX_BRANCHES}
+              onClick={() => { if (buyBranch(sRef.current)) { liveSfx.se(); showBanner(`🏪 第 ${sRef.current.branches} 家分店开业！全店收益再 +20%！`, 'gold'); commit(); setBranchOpen(false); } }}
+              className={`mt-4 w-full rounded-2xl py-2.5 text-sm font-black ${s.cash >= bCost && s.branches < MAX_BRANCHES ? 'sticker-btn-coral' : 'sticker-btn'}`}
             >
-              开下一家（总倍率 ×{(bMult + 0.8).toFixed(1)}）· ¥{fmtCN(bCost)}
+              {s.branches >= MAX_BRANCHES ? `👑 已达最大连锁规模（${MAX_BRANCHES} 家）` : `开下一家（总加成 +${Math.round((bMult - 1 + 0.2) * 100)}%）· ¥${fmtCN(bCost)}`}
             </button>
             <button onClick={() => setBranchOpen(false)} className="sticker-btn mt-2 w-full rounded-xl py-2 text-xs font-black">关闭</button>
           </div>
@@ -2067,9 +2067,9 @@ export function App() {
             guideMap[3] = { title: '正在打包发货', body: '待拆袋清零、桌上也没有对子啦，正在给客人打包，稍等 1～2 秒金币自动到账！', targetSelector: '[data-main-action="finish"]' };
           }
         } else if (tutorialStep === 4) {
-          guideMap[4] = { title: '买升级晋升主播', body: '左栏升级工坊开张啦！点这里买下【配对机械手】帮你自动碰对。左栏主播等级靠买升级晋升，能解锁更多系统！', targetSelector: '[data-tut-buy-pairer]', placement: 'right' };
+          guideMap[4] = { title: '买升级晋升主播', body: '左栏升级工坊开张啦！点这里买下【配对机械手】帮你自动碰对。左栏主播等级靠买升级与结单涨经验晋升，能解锁更多系统！', targetSelector: '[data-tut-buy-pairer]', placement: 'right' };
         } else {
-          guideMap[5] = { title: '', body: '上岗成功！记住：①电池和快充养大你的活力（买电池省电），大隐藏回活力；②高货涨人气，人气带来大单；③碰同底色加袋结单赚钱！', placement: 'center', showNextButton: true, nextLabel: '开始正式营业！' };
+          guideMap[5] = { title: '', body: '上岗成功！记住：①活力越足收益效率越高，电池快充养状态、大隐藏回能超充；②高货涨人气，人气带来大单；③每袋都有出货金，碰同底色提成更高！', placement: 'center', showNextButton: true, nextLabel: '开始正式营业！' };
         }
         const gv = guideMap[tutorialStep] || guideMap[5];
         return (

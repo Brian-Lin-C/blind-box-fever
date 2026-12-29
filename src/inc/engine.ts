@@ -124,6 +124,7 @@ export function loadIncState(): IncState {
     };
     if (isLegacy) s.milestonesClaimed = [];
     if (s.currentOrder && typeof s.currentOrder.fameGainedInOrder !== 'number') s.currentOrder.fameGainedInOrder = 0;
+    if (s.currentOrder && typeof (s.currentOrder as unknown as { bagFee?: number }).bagFee !== 'number') s.currentOrder.bagFee = 0;
     regenEnergy(s, Date.now());
     ensureCurrentOrder(s, Date.now());
     return s;
@@ -162,59 +163,71 @@ export function fameProgress(s: { fame?: number }) {
 export function orderRestMs(s: IncState): number { return fameTierInfo(s).restMs; }
 
 // ================= 活力值核心经济（围绕活力做增量：桶容量 × 回复速度 × 单袋能耗 × 大隐藏超充） =================
-export const ENERGY_COST_PER_BAG = 2; // 基础每袋能耗 2 活力（电池升级可降，最低 1 点）
-/** 单袋能耗：电池扩容 Lv.5/10/15/20 四档省电质变（2 → 1.8 → 1.5 → 1.2 → 1.0） */
+export const ENERGY_COST_PER_BAG = 2; // 基础每袋能耗 2 活力（电池升级每级平滑 -0.04，最低 1 点）
+/** 单袋能耗：电池扩容每一级都实打实省电 -0.04（2.0 → Lv.5=1.8 → Lv.10=1.6 → Lv.15=1.4 → Lv.20=1.2 → Lv.25=1.0） */
+/** 单袋能耗：电池扩容每一级省电 0.03（最低 0.8） */
 export function energyCostPerBag(s: { batteryLv?: number }): number {
   const lv = s.batteryLv || 0;
-  if (lv >= 20) return 1.0;
-  if (lv >= 15) return 1.2;
-  if (lv >= 10) return 1.5;
-  if (lv >= 5) return 1.8;
-  return 2.0;
+  return Math.max(0.8, Math.round((2.0 - lv * 0.03) * 100) / 100);
 }
-/** 活力上限：开局仅 40（小桶！满桶只够连拆 20 袋），靠电池升级 +12/级扩容，人气档与主播等级辅助加成 */
+/** 活力上限：开局仅 40（小桶），电池每级 +10，人气档与主播等级辅助加成 */
 export function maxEnergy(s: { managerLevel: number; fame?: number; batteryLv?: number }): number {
   return 40 + (s.batteryLv || 0) * 10 + fameTierIndex(s) * 8 + (s.managerLevel - 1) * 4;
 }
-/** 自然时间回能速度：基础 0.45/s（初始能耗下约 13.5 袋/分），主要靠极速快充升级 (+0.08/级) 拉高 */
+/** 自然时间回能速度：基础 0.35/s，极速快充每级 +0.042/s */
 export function energyRegenPerSec(s: { managerLevel: number; fame?: number; rechargeLv?: number }): number {
-  return 0.45 + (s.rechargeLv || 0) * 0.06 + fameTierIndex(s) * 0.04 + (s.managerLevel - 1) * 0.015;
+  return Math.round((0.35 + (s.rechargeLv || 0) * 0.04 + fameTierIndex(s) * 0.015 + (s.managerLevel - 1) * 0.01) * 1000) / 1000;
 }
-/** 大隐藏固定回复活力（可超充），固定值保证收敛不永动 */
-export function seEnergyRecover(_s?: { managerLevel?: number }): number { return 50; }
-/** 按真实时间流逝补充活力：仅在低于上限时回复至上限，超充部分不会自动消耗 */
+/** 大隐藏回复活力（可超充注入）：随电池扩容提升 */
+export function seEnergyRecover(s?: { batteryLv?: number }): number { return Math.round(14 + ((s && s.batteryLv) || 0) * 0.9); }
+/** 自动拆袋机单袋能耗：Lv.6 节能电机 -10%，Lv.10 精密传动累计 -20% */
+export function autoEnergyCost(s: { batteryLv?: number; autoLv?: number }): number {
+  const mult = (s.autoLv || 0) >= 10 ? 0.8 : (s.autoLv || 0) >= 6 ? 0.9 : 1;
+  return Math.round(energyCostPerBag(s) * mult * 1000) / 1000;
+}
+/** 按真实时间流逝补充活力：仅在低于桶上限时回复至桶上限；超充只由大隐藏/离线补充注入，避免时间回能灌满超充导致快充失效 */
 export function regenEnergy(s: IncState, now = Date.now()): boolean {
   const cap = maxEnergy(s);
+  const regenCap = cap;
   if (typeof s.energy !== 'number' || !Number.isFinite(s.energy)) s.energy = cap;
   const last = typeof s.lastEnergyAt === 'number' && Number.isFinite(s.lastEnergyAt) ? s.lastEnergyAt : now;
   const dt = Math.max(0, (now - last) / 1000);
   s.lastEnergyAt = now;
-  if (dt <= 0 || s.energy >= cap) return false;
-  const next = Math.min(cap, s.energy + energyRegenPerSec(s) * dt);
+  if (dt <= 0 || s.energy >= regenCap - 1e-9) return false;
+  const next = Math.min(regenCap, s.energy + energyRegenPerSec(s) * dt);
   const changed = next - s.energy > 1e-7;
   s.energy = next;
   return changed;
 }
+/**
+ * 活力状态收益倍率（全程线性无平台期：活力占桶容比例 r → 效率 = 0.5 + 0.5r，最高 2.0）：
+ * 空电 50% / 半桶 75% / 满桶 100% / 超充 150% 桶容 = 125% / 200% 桶容超充 = 150%……上不封顶早，活力每多 10% 收益效率就多 5%！
+ */
+export function stateYieldMult(s: IncState): number {
+  const cap = maxEnergy(s);
+  const r = Math.min(2.0, Math.max(0, s.energy / cap)); // 超充最多按 200% 桶容计入状态效率
+  return Math.round((0.5 + 0.5 * r) * 1000) / 1000; // 空电 50% · 半桶 75% · 满桶 100% · 两倍超充 150%，窄带稳定
+}
 export function queuePreviewCap(s: IncState): number { return fameTierInfo(s).queueCap; }
 
 // ================= 速率与倍率 =================
-// 分店加成改为线性：每家分店全店收益 +80%（不再 ×2 指数叠加，防财富自由）
-export function branchMult(s: IncState): number { return 1 + s.branches * 0.8; }
-// 自动拆袋速度：Lv1 0.6袋/秒，每级 +0.055，上限 1.6袋/秒（最快 0.625s 一袋，看清每只公仔）
-// 自动拆袋速度：Lv1 0.5袋/秒（2.0秒一袋，配合碰对加拆节奏看得清），每级 +0.022，硬上限 0.9袋/秒
-// 自动拆袋动作频率（次/秒）：Lv1 0.6次/秒，每级+0.035，上限1.4次/秒；配合双管/三管一次拆多袋！
-export function autoRate(s: IncState): number { return s.autoLv === 0 ? 0 : Math.min(1.4, 0.6 + (s.autoLv - 1) * 0.035); }
-// 质变节点：自动拆袋机 Lv.3 双管一次拆2袋、Lv.6 三管一次拆3袋！
-export function autoBagsPerAction(s: IncState): number { return s.autoLv >= 6 ? 3 : s.autoLv >= 3 ? 2 : 1; }
-// 机械手质变节点：Lv.5 起双爪每次动作处理2步！
+// 分店加成：每家分店全店收益 +20%（加算：1 + 0.2×分店数，共享基础收益池，不滚雪球失控）
+export const MAX_BRANCHES = 8;
+export function branchMult(s: IncState): number { return 1 + (s.branches || 0) * 0.2; }
+// 自动拆袋速度（袋/秒）：每次动作稳定拆 1 袋，Lv1 0.36袋/秒（2.8秒一袋看得清），每级线性 +0.06 袋/秒，Lv16 1.26袋/秒，永不撞顶
+export function autoRate(s: IncState): number { return s.autoLv === 0 ? 0 : Math.round((0.3 + s.autoLv * 0.042) * 1000) / 1000; }
+export function autoBagsPerAction(_s: IncState): number { return 1; }
+// 机械手质变节点：Lv.10 起双爪每次动作处理 2 步！
 export function mechanicalActionsPerTurn(s: IncState): number { return s.pairerLv >= 10 ? 2 : 1; }
-// 机械手碰对间隔：Lv1 2.0s/对，每级 x0.95，下限 0.4s
-// 机械手碰对间隔：Lv1 2.6s/对（悠闲有节奏），每级 x0.95，下限 0.85s（最快也不到 1 秒一对）
-export function pairerInterval(s: IncState): number { return s.pairerLv === 0 ? Infinity : Math.max(1.8, 4.0 * Math.pow(0.93, s.pairerLv - 1)); }
+// 机械手碰对间隔：Lv1 4.0s/次，每级 x0.93，下限 1.3s（Lv16=1.35s，1～16 级每一级都实打实提速）
+export function pairerInterval(s: IncState): number { return s.pairerLv === 0 ? Infinity : Math.max(1.05, Math.round(4.0 * Math.pow(0.96, s.pairerLv - 1) * 100) / 100); }
 // 订单收入倍率（底金、配对提成、小费、散件折算共享）
 export function managerMult(s: IncState): number { return 1 + (s.managerLevel - 1) * 0.15; } // 主播每级全场收益+15%（稳健爬升）
-export function profitMult(s: IncState): number { return (1 + s.profitLv * 0.10) * branchMult(s) * managerMult(s) * roomDecorMult(s); }
-export function shelfEffMult(s: IncState): number { return (1 + s.shelfEffLv * 0.15 + decorFameSum(s) * 0.002) * branchMult(s) * managerMult(s); }
+/** 常驻全店收益基础池：金主、电池、快充的确定性收益统一加在这里，订单各分项与店租同比例放大，收入结构永不崩坏 */
+export function baseIncomeMult(s: IncState): number { return 1 + s.profitLv * 0.018 + (s.batteryLv || 0) * 0.022 + (s.rechargeLv || 0) * 0.02 + (s.luckLv || 0) * 0.016; }
+export function fameOrderMult(s: IncState): number { return fameTierInfo(s).orderMult || 1; } // 人气平台订单分成（只作用于订单，店租走独立收租线）
+export function profitMult(s: IncState): number { return baseIncomeMult(s) * fameOrderMult(s) * branchMult(s) * managerMult(s) * roomDecorMult(s); }
+export function shelfEffMult(s: IncState): number { return (1 + s.shelfEffLv * 0.15 + decorFameSum(s) * 0.002) * baseIncomeMult(s) * fameOrderMult(s) * branchMult(s) * managerMult(s); } // 店租共享人气曝光加成，不随订单膨胀被稀释
 export function slotCount(_s: IncState): number { return 12; } // 展柜展示位固定 12 格
 
 // ================= 展柜收租 =================
@@ -227,7 +240,13 @@ export function itemShelfUnitRate(s: IncState, id: string, q: number): number {
 }
 
 export interface ShelfSlotInfo { id: string; rate: number; q: number }
-export function getShelfSlots(s: IncState): { items: ShelfSlotInfo[]; count: number; cap: number; synergy: number; synergyText: string } {
+type ShelfGroup = { items: ShelfSlotInfo[]; count: number; cap: number; synergy: number; synergyText: string; ratePerSec: number };
+type ShelfCacheEntry = { ver: number; multKey: string; group: ShelfGroup };
+export function getShelfSlots(s: IncState): ShelfGroup {
+  const st = s as IncState & { __toysVer?: number; __shelfCache?: ShelfCacheEntry };
+  const ver = st.__toysVer || 0;
+  const multKey = `${s.shelfEffLv}|${s.branches || 0}|${s.managerLevel}|${decorFameSum(s)}`;
+  if (st.__shelfCache && st.__shelfCache.ver === ver && st.__shelfCache.multKey === multKey) return st.__shelfCache.group;
   const all: ShelfSlotInfo[] = [];
   for (const [id, r] of Object.entries(s.toys)) {
     if (r.copies <= 0) continue;
@@ -245,12 +264,14 @@ export function getShelfSlots(s: IncState): { items: ShelfSlotInfo[]; count: num
     if (n >= 8 && synergy < 1.5) { synergy = 1.5; synergyText = `${INC_SERIES_MAP[ser as SeriesId].short}羁绊 ×1.5`; }
     else if (n >= 4 && synergy < 1.25) { synergy = 1.25; synergyText = `${INC_SERIES_MAP[ser as SeriesId].short}羁绊 ×1.25`; }
   }
-  return { items: top, count: top.length, cap: slotCount(s), synergy, synergyText };
+  const ratePerSec = top.reduce((a, b) => a + b.rate, 0) * shelfEffMult(s) * synergy;
+  const group: ShelfGroup = { items: top, count: top.length, cap: slotCount(s), synergy, synergyText, ratePerSec };
+  Object.defineProperty(st, '__shelfCache', { value: { ver, multKey, group }, writable: true, configurable: true, enumerable: false });
+  return group;
 }
 
 export function shelfIncomePerSec(s: IncState): number {
-  const g = getShelfSlots(s);
-  return g.items.reduce((a, b) => a + b.rate, 0) * shelfEffMult(s) * g.synergy;
+  return getShelfSlots(s).ratePerSec;
 }
 
 // ================= 顾客排单与订单 =================
@@ -311,6 +332,7 @@ export function makeOrderFromPreview(s: IncState, prev: CustomerPreview, forceWi
     lastClearOpened: 0,
     pairs: 0,
     pairCash: 0,
+    bagFee: 0,
     tipBonus: 0,
     heatAtStart: typeof prev.heat === 'number' ? prev.heat : 1,
     wishHits: 0,
@@ -349,15 +371,20 @@ export function tickQueueHeat(s: IncState, dt: number): boolean {
   return changed;
 }
 
-// 主播晋升规则：累计购买升级次数达到门槛即晋升下一级！
+// 主播晋升规则：主播经验制（买 1 次升级 = 5 经验，结 1 单 = 2 经验）——升级全满也可靠结单继续晋升，彻底杜绝死锁
+export function promotionXp(s: { totalUpgradesBought: number; ordersDone: number }): number {
+  return (s.totalUpgradesBought || 0) * 5 + (s.ordersDone || 0) * 2;
+}
 export function upgradeCountForNextManagerLevel(managerLevel: number): number {
-  const table: Record<number, number> = { 1: 5, 2: 14, 3: 28, 4: 48, 5: 75, 6: 110, 7: 155 };
-  return table[managerLevel] ?? (155 + (managerLevel - 7) * 50);
+  // 返回「从该等级晋升到下一级」所需累计主播经验阈值（兼容原导出函数名）
+  const table: Record<number, number> = { 1: 35, 2: 100, 3: 200, 4: 340, 5: 520, 6: 750, 7: 1030, 8: 1360, 9: 1730, 10: 2150, 11: 2630, 12: 3170, 13: 3780, 14: 4480 };
+  return table[managerLevel] ?? 4480;
 }
 export function managerProgressToNext(s: IncState): { cur: number; need: number; totalNeed: number } {
   const totalNeed = upgradeCountForNextManagerLevel(s.managerLevel);
   const prevNeed = s.managerLevel <= 1 ? 0 : upgradeCountForNextManagerLevel(s.managerLevel - 1);
-  return { cur: s.totalUpgradesBought - prevNeed, need: totalNeed - prevNeed, totalNeed };
+  const xp = promotionXp(s);
+  return { cur: Math.max(0, xp - prevNeed), need: Math.max(1, totalNeed - prevNeed), totalNeed };
 }
 export function promotionCashGift(s: IncState, nextManagerLevel: number): number {
   const pMax = Math.max(...s.unlocked.map((id) => INC_SERIES_MAP[id]?.packPrice || 10));
@@ -369,7 +396,7 @@ export function checkManagerPromotions(s: IncState): { level: number; gift: numb
   for (let guard = 0; guard < 20; guard++) {
     if (s.managerLevel >= 15) break;
     const needTotal = upgradeCountForNextManagerLevel(s.managerLevel);
-    if (s.totalUpgradesBought < needTotal) break;
+    if (promotionXp(s) < needTotal) break;
     const nextLv = s.managerLevel + 1;
     const gift = promotionCashGift(s, nextLv);
     const beforeDefs = new Set(UPGRADE_DEFS.filter((u) => UPGRADE_UNLOCK_MANAGER_LV[u.key] <= s.managerLevel).map((u) => u.name));
@@ -382,14 +409,16 @@ export function checkManagerPromotions(s: IncState): { level: number; gift: numb
   return out;
 }
 
+export function orderPlatformSubsidyMult(s: IncState): number { return s.preferSeriesId === 'all' ? 2 : 1; } // 随机点单享平台推流：订单税前结算整体 ×2
+export function orderFameMult(s: IncState): number { return s.preferSeriesId === 'all' ? 1.35 : 1; } // 随机点单享平台推流：人气获取 +35%
 export function orderBaseFee(s: IncState, o: CustomerOrder): number {
   const tier = ORDER_TIERS[o.tierIdx] || ORDER_TIERS[1];
-  return o.packPrice * o.baseBags * tier.feeMult * 0.45 * profitMult(s);
+  return o.packPrice * o.baseBags * tier.feeMult * 0.45 * profitMult(s) * orderPlatformSubsidyMult(s);
 }
 export function orderTip(s: IncState, o: CustomerOrder): number {
   const base = orderBaseFee(s, o);
-  const heatBonus = Math.max(0, ((typeof o.heatAtStart === 'number' ? o.heatAtStart : 1) - 0.5)) * 0.8; // 热乎100%时小费额外+40%！
-  const rate = 0.2 + 0.02 * o.pairs + 0.008 * (o.bonusCap - o.bonusLeft) + o.tierIdx * 0.08 + heatBonus + o.tipBonus + fameTierInfo(s).tipAdd;
+  const heatBonus = Math.max(0, ((typeof o.heatAtStart === 'number' ? o.heatAtStart : 1) - 0.5)) * 0.16;
+  const rate = 0.16 + 0.006 * o.pairs + 0.0025 * (o.bonusCap - o.bonusLeft) + o.tierIdx * 0.03 + heatBonus + o.tipBonus + fameTierInfo(s).tipAdd;
   return base * rate;
 }
 export function isShowcaseRarity(rarity: string): boolean {
@@ -408,14 +437,14 @@ export function orderShowcaseBonus(_s: IncState, _o: CustomerOrder): number {
 }
 
 export function orderLeftoverValue(s: IncState, o: CustomerOrder, boardCount: number): number {
-  return boardCount * o.packPrice * 0.1 * profitMult(s);
+  return boardCount * o.packPrice * 0.1 * profitMult(s) * orderPlatformSubsidyMult(s);
 }
 /** 本单预计结单总收入（实时显示在订单小票上，随碰对/加拆/出货跳动上涨） */
 export function orderEstimatedTotal(s: IncState): number {
   const o = s.currentOrder;
   if (!o) return 0;
   const bc = s.board.filter(Boolean).length;
-  return orderBaseFee(s, o) + o.pairCash + orderTip(s, o) + orderLeftoverValue(s, o, bc) + orderShowcaseBonus(s, o);
+  return orderBaseFee(s, o) + (o.bagFee || 0) + o.pairCash + orderTip(s, o) + orderLeftoverValue(s, o, bc) + orderShowcaseBonus(s, o);
 }
 
 /** 若满足结单条件（本单袋拆完 且 桌面无对可碰 且 过了缓冲期）则结单发货入账，返回结算小票 */
@@ -427,11 +456,12 @@ export function tryFinishOrder(s: IncState, now = Date.now()): OrderSummary | nu
 
   const bc = s.board.filter(Boolean).length;
   const baseFee = orderBaseFee(s, o);
+  const bagFee = o.bagFee || 0;
   const pairCash = o.pairCash;
   const tip = orderTip(s, o);
   const leftover = orderLeftoverValue(s, o, bc);
   const showcaseBonus = orderShowcaseBonus(s, o);
-  const preCrit = baseFee + pairCash + tip + leftover + showcaseBonus;
+  const preCrit = baseFee + bagFee + pairCash + tip + leftover + showcaseBonus;
   const { rate: critRate, mult: critMultVal } = critInfo(s);
   const isCrit = critRate > 0 && Math.random() < critRate;
   const critMult = isCrit ? critMultVal : 1;
@@ -442,7 +472,7 @@ export function tryFinishOrder(s: IncState, now = Date.now()): OrderSummary | nu
   s.ordersDone++;
   s.lastOrderSummary = {
     customerName: o.customerName, avatar: o.avatar, packLabel: o.packLabel,
-    baseFee, pairCash, tip, leftover, showcaseBonus, fameGained: o.fameGainedInOrder || 0, critMult,
+    baseFee, bagFee, pairCash, tip, leftover, showcaseBonus, fameGained: o.fameGainedInOrder || 0, critMult,
     showcaseCount: (o.rareRarities || []).length, showcaseIds: (o.rareIds || []).slice(0, 12), total,
     bags: o.opened, pairs: o.pairs, wishHits: o.wishHits, clearHits: o.clearHits,
   };
@@ -455,33 +485,196 @@ export function tryFinishOrder(s: IncState, now = Date.now()): OrderSummary | nu
 }
 
 // ================= 每秒进账估算（用于顶栏与离线） =================
+// ================= 每秒进账估算：沙盒克隆体真引擎快进模拟 =================
+// 不用脆弱的经验公式硬凑：直接在深拷贝状态上用固定种子同步快进真实引擎，自动涵盖活力效率、加拆、摆阵、满桌、人气权重、提成倍率等全部机制。
+// 暴击用「税前小票均值 × 期望暴击倍率」消除抽样方差；同步 try/finally 恢复 Date.now 与 Math.random，不污染玩家存档与全局随机流。
+
+export const OFFLINE_EFFICIENCY = 0.87; // 离线收益按同等挂机效率的 85% 发放
+
+function mulberry32Engine(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** 构造正交分层顾客序列（M=60 单，60 可被 1~6 任意货盘数整除）：
+ * 1) 每个货盘恰好出现 60/pool.length 次（消除整数名额偏差）；
+ * 2) 在每个货盘内部单独按人气档权重分层分配套餐并打乱（消除「贵袋价搭配大套餐」的相关性偏差）；
+ * 3) 同系列内袋价恒定，所有收入项对 packPrice 严格线性，因此 60 单均值即长期期望无偏估计。 */
+const SIM_TARGET_ORDERS = 60;
+function buildOrthogonalRoster(s: IncState): { tierIdx: number; seriesId: SeriesId; wishColor: number }[] {
+  const ws = tierWeights(s);
+  const totW = ws.reduce((a, b) => a + b, 0) || 1;
+  const specified = s.preferSeriesId && s.preferSeriesId !== 'all' && s.unlocked.includes(s.preferSeriesId);
+  const pool = (specified ? [s.preferSeriesId as SeriesId] : (s.unlocked && s.unlocked.length ? s.unlocked : ['forest'])) as SeriesId[];
+  const prng = mulberry32Engine(4242007);
+  const shuffle = <T,>(arr: T[]): T[] => {
+    const a = [...arr];
+    for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(prng() * (i + 1)); const t = a[i]; a[i] = a[j]; a[j] = t; }
+    return a;
+  };
+  // 按「组」排列：每组 pool.length 个位置分给不同系列，先排系列位再填各系列专属分层档位队列
+  const perSeriesCount = SIM_TARGET_ORDERS / pool.length; // 整数
+  const tierQueues: Record<string, number[]> = {};
+  for (const sid of pool) {
+    const tiersForS: number[] = [];
+    let acc = 0, idx = 0;
+    for (let k = 0; k < perSeriesCount; k++) {
+      const target = ((k + 0.5) / perSeriesCount) * totW;
+      while (idx < ORDER_TIERS.length - 1 && acc + ws[idx] < target) { acc += ws[idx]; idx++; }
+      tiersForS.push(ws[idx] > 0 ? idx : Math.max(0, ws.findIndex((w) => w > 0)));
+    }
+    tierQueues[sid] = shuffle(tiersForS);
+  }
+  const out: { tierIdx: number; seriesId: SeriesId; wishColor: number }[] = [];
+  // 组间顺序也打散，避免时间上先全是某系列
+  const groupOrder: number[] = [];
+  for (let g = 0; g < perSeriesCount; g++) groupOrder.push(g);
+  const shuffledGroups = shuffle(groupOrder);
+  for (const g of shuffledGroups) {
+    const block: { tierIdx: number; seriesId: SeriesId; wishColor: number }[] = pool.map((sid, si) => ({
+      tierIdx: tierQueues[sid].pop()!,
+      seriesId: sid,
+      wishColor: (g * 3 + si) % INC_COLORS.length,
+    }));
+    out.push(...shuffle(block));
+  }
+  return out;
+}
+
+export function simulateIdleIncome(s: IncState, _simSecondsHint = 0, seed = 20261229): { orderPS: number; shelfPS: number; totalPS: number } {
+  if (s.autoLv <= 0) return { orderPS: 0, shelfPS: shelfIncomePerSec(s), totalPS: shelfIncomePerSec(s) };
+  const clone: IncState = JSON.parse(JSON.stringify(s));
+  const origNow = Date.now;
+  const origRandom = Math.random;
+  let simNow = 1_800_000_000_000;
+  Date.now = () => simNow;
+  Math.random = mulberry32Engine(seed);
+  try {
+    clone.lastEnergyAt = simNow;
+    const roster = buildOrthogonalRoster(clone);
+    let rosterIdx = 0;
+    clone.nextQueue = [];
+    clone.orderCooldownUntil = 0;
+    clone.currentOrder = null;
+    const startNextDetOrder = () => {
+      const r = roster[rosterIdx++ % roster.length];
+      const tier = ORDER_TIERS[r.tierIdx] || ORDER_TIERS[1];
+      const nextP = makeOrderFromPreview(clone, { name: '预估', avatar: '📦', tierIdx: r.tierIdx, seriesId: r.seriesId, heat: 1 }, r.wishColor);
+      void tier;
+      clone.currentOrder = nextP;
+    };
+    startNextDetOrder();
+    const fixedFame = clone.fame || 0; // 锁定当前人气档：与离线只结算现金不涨人气的口径完全一致
+    let shelfSamples = shelfIncomePerSec(clone), shelfSampleCount = 1;
+    const dt = 0.25;
+    const maxSteps = Math.round(14400 / dt); // 安全上限 4 小时模拟时长，防极端异常卡死
+    let autoAcc = 0, pairAcc = 0, preCritSum = 0, doneOrders = 0, elapsedSec = 0;
+    const cr = critInfo(clone);
+    for (let i = 0; i < maxSteps; i++) {
+      simNow += dt * 1000;
+      elapsedSec += dt;
+      const nowMs = simNow;
+      regenEnergy(clone, nowMs);
+      clone.fame = fixedFame;
+      if (!clone.currentOrder && nowMs >= clone.orderCooldownUntil) startNextDetOrder();
+
+      if (clone.currentOrder) {
+        if (clone.autoLv > 0) {
+          autoAcc += autoRate(clone) * dt;
+          let turns = 0;
+          while (autoAcc >= 1 && turns < 4) {
+            autoAcc -= 1; turns++;
+            let did = false;
+            const perTurn = autoBagsPerAction(clone);
+            for (let k = 0; k < perTurn; k++) {
+              const res = spawnBag(clone, undefined, true);
+              if (res.placed || res.onShowcase) did = true; else break;
+            }
+            if (!did) { autoAcc = 0; break; }
+          }
+        }
+        if (clone.pairerLv > 0) {
+          pairAcc += dt;
+          const interval = pairerInterval(clone);
+          if (pairAcc >= interval) {
+            const turns = mechanicalActionsPerTurn(clone);
+            let acted = false;
+            for (let t = 0; t < turns; t++) {
+              const step = armSmartStep(clone, clone.currentOrder.pairs);
+              if (!step) break;
+              acted = true;
+            }
+            pairAcc = acted ? 0 : interval * 0.5;
+          }
+        }
+        tickQueueHeat(clone, dt);
+        if ((i + 1) % 600 === 0) { shelfSamples += shelfIncomePerSec(clone); shelfSampleCount++; }
+        const sum = tryFinishOrder(clone, nowMs);
+        if (sum) { preCritSum += sum.critMult > 0 ? sum.total / sum.critMult : sum.total; doneOrders++; }
+      }
+      if (doneOrders >= SIM_TARGET_ORDERS) break;
+    }
+    const expCritMult = 1 + cr.rate * (cr.mult - 1);
+    const orderPS = (preCritSum / Math.max(1, elapsedSec)) * expCritMult;
+    shelfSamples += shelfIncomePerSec(clone); shelfSampleCount++;
+    const shelfPS = shelfSamples / shelfSampleCount;
+    return { orderPS, shelfPS, totalPS: orderPS + shelfPS };
+  } finally {
+    Date.now = origNow;
+    Math.random = origRandom;
+  }
+}
+
+let estCache: { realAt: number; sig: string; orderPS: number; shelfPS: number; totalPS: number } | null = null;
+function estimateSignature(s: IncState): string {
+  return [
+    s.autoLv, s.pairerLv, s.batteryLv || 0, s.rechargeLv || 0, s.profitLv, s.luckLv, s.managerLevel, s.branches || 0,
+    s.preferSeriesId || 'all', s.seriesId, (s.unlocked || []).join(','), fameTierIndex(s), levelOf(s, 'shelfEff') || 0,
+    (s.decorOwned || []).length,
+  ].join('|');
+}
+
+/** 订单每秒进账估算（用于顶栏展示与离线收益：SWR 缓存模式，有缓存立即返回、后台异步重算，绝不阻塞渲染帧） */
+function refreshEstimateAsync(s: IncState, sig: string): void {
+  if (estRefreshing) return;
+  estRefreshing = true;
+  const snapshot = JSON.parse(JSON.stringify(s)) as IncState;
+  setTimeout(() => {
+    try {
+      const r = simulateIdleIncome(snapshot, 0, 20261229);
+      estCache = { realAt: Date.now(), sig, ...r };
+    } finally {
+      estRefreshing = false;
+    }
+  }, 0);
+}
+let estRefreshing = false;
+
 export function estimatePairPerSec(s: IncState): number {
   if (s.autoLv <= 0) return 0;
-  // 估算单均袋数与碰对数（按当前拉客等级权重）
-  const ws = tierWeights(s);
-  const totW = ws.reduce((a, b) => a + b, 0);
-  const avgBase = ORDER_TIERS.reduce((acc, t, i) => acc + t.bags * (ws[i] / totW), 0);
-  const estBags = avgBase * 1.85;
-  const estPairs = Math.max(1, (estBags - 3.1) / 2);
-  const P = s.preferSeriesId && s.preferSeriesId !== 'all' ? INC_SERIES_MAP[s.preferSeriesId].packPrice : (s.unlocked.reduce((a, id) => a + INC_SERIES_MAP[id].packPrice, 0) / Math.max(1, s.unlocked.length));
-  const avgFeeMult = ORDER_TIERS.reduce((acc, t, i) => acc + t.feeMult * (ws[i] / totW), 0);
-  const avgFee = P * avgBase * avgFeeMult * 0.45 * profitMult(s);
-  const avgTierTip = ORDER_TIERS.reduce((acc, _t, i) => acc + i * 0.08 * (ws[i] / totW), 0);
-  const estTip = avgFee * (0.2 + 0.02 * estPairs + 0.008 * (estBags - avgBase) + avgTierTip + 0.2 + fameTierInfo(s).tipAdd);
-  const estOrderTotal = avgFee + estPairs * P * 0.55 * profitMult(s) + estTip + P * 0.2 * profitMult(s);
-  // 拆袋与机械手并行工作，同时受「活力可持续回复速度 + 大隐藏平均回血」约束（防止离线与挂机无视体力超速印钞）
-  const sePityCycleApprox = 110; // 含软保底的实测平均每只大隐藏间隔（袋，模拟实测约 105~115）
-  const seEnergyPerBag = seEnergyRecover(s) / sePityCycleApprox;
-  const netEnergyPerBag = Math.max(0.2, energyCostPerBag(s) - seEnergyPerBag);
-  const sustainableBagsPerSec = energyRegenPerSec(s) / netEnergyPerBag;
-  const machineBagsPerSec = s.autoLv > 0 ? autoRate(s) * autoBagsPerAction(s) : 0;
-  const effectiveBagsPerSec = Math.max(0.05, Math.min(machineBagsPerSec, sustainableBagsPerSec));
-  const workTime = Math.max(estBags / effectiveBagsPerSec, estPairs * pairerInterval(s) / mechanicalActionsPerTurn(s));
-  const cycle = workTime + orderRestMs(s) / 1000 + SETTLE_BUFFER_MS / 1000;
-  return estOrderTotal / cycle;
+  const sig = estimateSignature(s);
+  const realNow = Date.now();
+  if (!estCache) {
+    const r = simulateIdleIncome(s, 0, 20261229);
+    estCache = { realAt: realNow, sig, ...r };
+    return estCache.orderPS;
+  }
+  if (estCache.sig !== sig || realNow - estCache.realAt > 5000) refreshEstimateAsync(s, sig);
+  return estCache.orderPS;
 }
 export function bagIncomePerSec(s: IncState): number { return estimatePairPerSec(s); }
-export function totalIncomePerSec(s: IncState): number { return estimatePairPerSec(s) + shelfIncomePerSec(s); }
+export function totalIncomePerSec(s: IncState): number {
+  if (s.autoLv <= 0) return shelfIncomePerSec(s);
+  const orderPS = estimatePairPerSec(s); // SWR 缓存
+  const sig = estimateSignature(s);
+  if (estCache && estCache.sig === sig) return estCache.totalPS;
+  return orderPS + shelfIncomePerSec(s);
+}
 
 // ================= 升级商店（质变节点 + 主播晋升解锁新系统） =================
 export const UPGRADE_DEFS: { key: UpgradeKey; name: string; icon: string; badge?: string }[] = [
@@ -500,7 +693,7 @@ export function isUpgradeUnlocked(s: IncState, key: UpgradeKey): boolean {
   return s.managerLevel >= UPGRADE_UNLOCK_MANAGER_LV[key];
 }
 
-export const UPGRADE_MAX_LV: Record<UpgradeKey, number> = { battery: 20, pairer: 16, auto: 16, recharge: 30, profit: 24, luck: 30, order: 10, shelfEff: 40 };
+export const UPGRADE_MAX_LV: Record<UpgradeKey, number> = { battery: 40, pairer: 28, auto: 28, recharge: 50, profit: 40, luck: 50, order: 10, shelfEff: 40 };
 
 export function levelOf(s: IncState, key: UpgradeKey): number {
   if (key === 'battery') return s.batteryLv;
@@ -514,20 +707,20 @@ export function levelOf(s: IncState, key: UpgradeKey): number {
 }
 function singleCost(_s: IncState, key: UpgradeKey, lv: number): number {
   // 升级价格曲线变陡：前期 Lv1~3 依然轻松买得起，后期升级需要新货盘的资金支撑，不再 10 分钟全满
-  if (key === 'pairer') return lv === 0 ? 160 : lv <= 6 ? Math.round(160 * Math.pow(1.45, lv)) : Math.round(160 * Math.pow(1.45, 6) * Math.pow(1.6, lv - 6));
-  if (key === 'auto') return lv === 0 ? 320 : lv <= 6 ? Math.round(320 * Math.pow(1.44, lv)) : Math.round(320 * Math.pow(1.44, 6) * Math.pow(1.58, lv - 6));
-  if (key === 'battery') return Math.round(150 * Math.pow(1.52, lv));
-  if (key === 'recharge') return Math.round(220 * Math.pow(1.46, lv));
+  if (key === 'pairer') return lv === 0 ? 160 : Math.round(160 * Math.pow(1.58, lv));
+  if (key === 'auto') return lv === 0 ? 320 : Math.round(320 * Math.pow(1.58, lv));
+  if (key === 'battery') return Math.round(150 * Math.pow(1.58, lv));
+  if (key === 'recharge') return Math.round(180 * Math.pow(1.58, lv));
   if (key === 'order') return Math.round(300 * Math.pow(1.45, lv));
-  if (key === 'profit') return Math.round(260 * Math.pow(1.36, lv));
+  if (key === 'profit') return Math.round(260 * Math.pow(1.58, lv));
   if (key === 'shelfEff') return Math.round(240 * Math.pow(1.3, lv));
-  return Math.round(280 * Math.pow(1.38, lv));
+  return Math.round(280 * Math.pow(1.55, lv));
 }
 
 export function critInfo(s: IncState): { rate: number; mult: number } {
   if (s.profitLv <= 0) return { rate: 0, mult: 1 };
-  const rate = Math.min(0.6, 0.1 + (s.profitLv - 1) * 0.025);
-  const mult = s.profitLv >= 10 ? 3 : s.profitLv >= 4 ? 2 : 1.5;
+  const rate = Math.min(0.3, Math.round((0.05 + (s.profitLv - 1) * 0.01) * 1000) / 1000);
+  const mult = s.profitLv >= 10 ? 2 : s.profitLv >= 4 ? 1.8 : 1.5;
   return { rate, mult };
 }
 
@@ -535,49 +728,38 @@ export function critInfo(s: IncState): { rate: number; mult: number } {
 export function upgradeEffectInfo(s: IncState, key: UpgradeKey): { effect: string; nextUnlockText: string; highlight: boolean } {
   const lv = levelOf(s, key);
   if (key === 'auto') {
-    const eff = lv === 0 ? '解锁后自动拆袋（每次 1 袋）' : `自动拆袋：每 ${(1 / autoRate(s)).toFixed(1)} 秒动作一次 × 每次 ${autoBagsPerAction(s)} 袋`;
-    if (lv < 3) return { effect: eff, nextUnlockText: `🎯 Lv.3 双管拆袋：一次拆 2 袋（还差 ${3 - lv} 级）`, highlight: true };
-    if (lv < 6) return { effect: eff, nextUnlockText: `🎯 Lv.6 三管狂拆：一次拆 3 袋（还差 ${6 - lv} 级）`, highlight: true };
-    return { effect: eff, nextUnlockText: '⚡ 已解锁三管狂拆！继续升级提速', highlight: false };
+    const eff = lv === 0 ? '解锁后自动拆袋（约 0.35 袋/秒）' : `拆袋速度 ${autoRate(s).toFixed(2)} 袋/秒（单袋耗 ${autoEnergyCost(s).toFixed(2)} 电）`;
+    if (lv < 6) return { effect: eff, nextUnlockText: `🎯 Lv.6 节能电机：自动能耗 -10%（还差 ${6 - lv} 级）`, highlight: true };
+    if (lv < 10) return { effect: eff, nextUnlockText: `🎯 Lv.10 精密传动：自动能耗累计 -20%（还差 ${10 - lv} 级）`, highlight: true };
+    return { effect: eff, nextUnlockText: lv >= UPGRADE_MAX_LV.auto ? '⚡ 已满级' : '⚡ 节能与精密传动已解锁，持续提速', highlight: false };
   }
   if (key === 'pairer') {
-    const eff = lv === 0 ? '解锁后自动帮你碰同色加袋' : `每 ${pairerInterval(s).toFixed(2)} 秒动作（每次处理 ${mechanicalActionsPerTurn(s)} 步）`;
+    const eff = lv === 0 ? '解锁自动碰对，机械手提成倍率可累积' : `每 ${pairerInterval(s).toFixed(2)}s 碰 ${mechanicalActionsPerTurn(s)} 步 · 提成 ×${Math.pow(1.065, lv).toFixed(2)}`;
     if (lv < 3) return { effect: eff, nextUnlockText: `🎯 Lv.3 智能摆阵：自动挪公仔凑三连！（还差 ${3 - lv} 级）`, highlight: true };
-    if (lv < 10) return { effect: eff, nextUnlockText: `🎯 Lv.10 双爪齐碰：一次处理两步（还差 ${10 - lv} 级）`, highlight: false };
-    return { effect: eff, nextUnlockText: '⚡ 智能摆阵+双爪已解锁！继续提速', highlight: false };
+    if (lv < 10) return { effect: eff, nextUnlockText: `🎯 Lv.10 双爪齐碰：一次处理 2 步（还差 ${10 - lv} 级）`, highlight: true };
+    return { effect: eff, nextUnlockText: lv >= UPGRADE_MAX_LV.pairer ? '⚡ 已满级' : '⚡ 每级提成独立 ×1.065，继续提速', highlight: false };
   }
   if (key === 'battery') {
-    const cost = energyCostPerBag(s);
-    const eff = `桶容量 +10/级（当前上限 ${maxEnergy(s)}）· 单袋耗活力 ${cost}`;
-    if (lv < 5) return { effect: eff, nextUnlockText: `🎯 Lv.5 省电I：单袋能耗 2→1.8（还差 ${5 - lv} 级）`, highlight: true };
-    if (lv < 10) return { effect: eff, nextUnlockText: `🎯 Lv.10 省电II：单袋能耗→1.5（还差 ${10 - lv} 级）`, highlight: true };
-    if (lv < 15) return { effect: eff, nextUnlockText: `🎯 Lv.15 省电III：单袋能耗→1.2（还差 ${15 - lv} 级）`, highlight: false };
-    if (lv < 20) return { effect: eff, nextUnlockText: `🎯 Lv.20 完美省电：单袋仅耗 1 活力（还差 ${20 - lv} 级）`, highlight: false };
-    return { effect: eff, nextUnlockText: '⚡ 完美省电已满！每袋仅需 1 点活力', highlight: false };
+    const eff = `全店收益 +${(lv * 2.2).toFixed(1)}% · 桶容 ${maxEnergy(s)} · 单袋省电 · 回血提升`;
+    return { effect: eff, nextUnlockText: `🔋 每级全店收益 +2.2%，同时扩桶、省电、大隐藏多回血`, highlight: true };
   }
   if (key === 'recharge') {
-    const cur = energyRegenPerSec(s);
-    const eff = `每秒回能 +${cur.toFixed(2)}（升 1 级 +0.06/秒）`;
-    return { effect: eff, nextUnlockText: `⚡ 回能越快机器转得越快！升 5 级达 ${(cur + 0.3).toFixed(2)}/s`, highlight: true };
-  }
-  if (key === 'order') {
-    const eff = lv === 0 ? '当前只有 6/8 袋小套餐' : lv === 1 ? '已解锁 17 袋套餐' : lv < 4 ? '已淘汰 6 袋小穷单！最低 8 袋起' : lv < 6 ? '已解锁 30 袋豪横大单！' : '已解锁 45 袋端箱帝王单！';
-    const nxt = lv < 1 ? '🎯 Lv.1 解锁 17 袋加量套餐（升 1 级！）' : lv < 2 ? '🎯 Lv.2 淘汰 6 袋小穷单！（升 1 级）' : lv < 4 ? `🎯 Lv.4 解锁 30 袋豪单（还差 ${4 - lv} 级）` : lv < 6 ? `🎯 Lv.6 解锁 45 袋帝王单（还差 ${6 - lv} 级）` : '⚡ 大单结构已拉满，高单占比提升中';
-    return { effect: eff, nextUnlockText: nxt, highlight: lv < 2 };
+    const eff = `全店收益 +${(lv * 2.0).toFixed(1)}% · 每秒回能 +${energyRegenPerSec(s).toFixed(2)}`;
+    return { effect: eff, nextUnlockText: `⚡ 每级全店收益 +2.0%，回能更快活力更满、状态效率更高`, highlight: true };
   }
   if (key === 'profit') {
     const { rate, mult } = critInfo(s);
-    const eff = lv === 0 ? '升级提升全场收入（金主暂未打赏）' : `收入+${lv * 10}% · 结单 ${Math.round(rate * 100)}% 概率暴击 ×${mult}`;
-    const nxt = lv < 4 ? `🎯 Lv.4 暴击倍率升至 ×2（还差 ${4 - lv} 级）` : lv < 10 ? `🎯 Lv.10 暴击倍率升至 ×3（还差 ${10 - lv} 级）` : '⚡ 三倍暴击已解锁！继续提暴击率';
+    const eff = lv === 0 ? '升级提升全场收入（金主暂未打赏）' : `全店收益+${(lv * 1.8).toFixed(1)}% · 结单 ${Math.round(rate * 100)}% 暴击 ×${mult}`;
+    const nxt = lv < 4 ? `🎯 Lv.4 暴击倍率升至 ×1.8（还差 ${4 - lv} 级）` : lv < 10 ? `🎯 Lv.10 暴击倍率升至 ×2（还差 ${10 - lv} 级）` : '⚡ 双倍暴击已解锁！继续提升收入与暴击率';
     return { effect: eff, nextUnlockText: nxt, highlight: lv < 4 };
   }
   if (key === 'luck') {
-    const eff = `隐藏款与 SR 高货概率提升 Lv.${lv}`;
-    const nxt = lv < 3 ? `🎯 Lv.3 每单保底至少 1 件高货上展示架！（还差 ${3 - lv} 级）` : '✅ 已解锁每单保底高货上展示架';
+    const softStart = Math.max(20, Math.round(105 - lv * 2.2));
+    const eff = `全店+1.6% · 人气+8% · 软保底${softStart}袋`;
+    const nxt = lv < 3 ? `🎯 Lv.3 每单保底高货上展示架（还差 ${3 - lv} 级）` : lv < 30 ? `🍀 欧气越高大隐藏越多，回血与活力效率越猛` : `🍀 大隐藏高频炸场中！`;
     return { effect: eff, nextUnlockText: nxt, highlight: lv < 3 };
   }
-  const eff = `展柜租金 +${Math.round(s.shelfEffLv * 15)}%（永久收租）`;
-  return { effect: eff, nextUnlockText: '持续升级放大私藏展柜收益', highlight: false };
+  return { effect: '', nextUnlockText: '', highlight: false };
 }
 
 export function upgradeQuote(s: IncState, key: UpgradeKey, mode: 1 | 10 | 'max'): { count: number; cost: number; maxed?: boolean; locked?: boolean } {
@@ -630,8 +812,9 @@ export function unlockSeries(s: IncState, sid: SeriesId): boolean {
   s.preferSeriesId = 'all'; // 新系列解锁后自动加入顾客随机点单池
   return true;
 }
-export function branchCost(branches: number): number { return Math.round(15000 * Math.pow(8, branches)); }
+export function branchCost(branches: number): number { return Math.round(80000 * Math.pow(2.6, branches)); }
 export function buyBranch(s: IncState): boolean {
+  if ((s.branches || 0) >= MAX_BRANCHES) return false;
   const c = branchCost(s.branches);
   if (s.cash < c) return false;
   s.cash -= c; s.branches++;
@@ -649,6 +832,17 @@ const SERIES_WEIGHTS: Record<string, number[]> = {
   forest: [68, 24, 8], ocean: [60, 28, 12], sweet: [62, 27, 11], magma: [55, 30, 15], astral: [50, 31, 19], cyber: [46, 32, 22],
 };
 
+const TOY_POOL_CACHE: Record<string, { id: string; name: string }[]> = {};
+function getToyPool(sid: SeriesId, rarity: string): { id: string; name: string }[] {
+  const key = `${sid}:${rarity}`;
+  let pool = TOY_POOL_CACHE[key];
+  if (!pool) {
+    pool = (Object.values(TOY_MAP) as { id: string; name: string; series: SeriesId; rarity: string }[]).filter((t) => t.series === sid && t.rarity === rarity);
+    TOY_POOL_CACHE[key] = pool;
+  }
+  return pool;
+}
+
 function rollToy(s: IncState, sid: SeriesId): { id: string; name: string; isMeme: boolean; rarity: string; qIdx: number } {
   if (Math.random() < 0.05) {
     const memes = Object.values(MEME_MAP_INC);
@@ -657,19 +851,23 @@ function rollToy(s: IncState, sid: SeriesId): { id: string; name: string; isMeme
     return { id: m.id, name: m.name, isMeme: true, rarity: 'M', qIdx: 2 };
   }
   s.pitySe++;
-  // 隐藏款基础概率调稀有：SP 0.6%、SE 0.15%，大隐藏 260 袋保底（160 袋后软保底缓升），luck 升级温和加成
-  const seR = 0.0022 + s.luckLv * 0.00007;
+  // 欧气品控核心联动：提升 SE 自然概率 + 大幅提前软/硬保底起点与斜率！低欧气约 125 袋一只 SE，满欧气约 55 袋一只（翻倍以上）！
+  // 同时 SR 权重只温和 +1%/级，避免把普通配对公仔过度抽走导致垫纸没对可碰（杜绝「越欧越赚越少」的悖论）。
+  const seR = 0.0025 + s.luckLv * 0.00012;
+  const softStart = Math.max(20, Math.round(105 - s.luckLv * 2.2));
+  const hardCap = Math.max(65, Math.round(185 - s.luckLv * 3.2));
+  const softSlope = 0.016 + s.luckLv * 0.00035;
   let isSE = Math.random() < seR;
-  if (s.pitySe >= 190) isSE = true;
-  else if (s.pitySe >= 110) isSE = Math.random() < 0.01 * (s.pitySe - 109);
+  if (s.pitySe >= hardCap) isSE = true;
+  else if (s.pitySe >= softStart) isSE = Math.random() < softSlope * (s.pitySe - softStart + 1);
   let rarity = 'N';
   if (isSE) { rarity = 'SE'; s.pitySe = 0; }
-  else if (Math.random() < 0.006 + s.luckLv * 0.00015) rarity = 'SP';
+  else if (Math.random() < 0.006 + s.luckLv * 0.00018) rarity = 'SP';
   else {
     const base = SERIES_WEIGHTS[sid] || [68, 24, 8];
-    rarity = (['N', 'R', 'SR'] as const)[pickIdx([base[0], base[1], base[2] * (1 + s.luckLv * 0.03)])];
+    rarity = (['N', 'R', 'SR'] as const)[pickIdx([base[0], base[1], base[2] * (1 + s.luckLv * 0.01)])];
   }
-  const pool = (Object.values(TOY_MAP) as { id: string; name: string; series: SeriesId; rarity: string }[]).filter((t) => t.series === sid && t.rarity === rarity);
+  const pool = getToyPool(sid, rarity);
   const chosen = pool[Math.floor(Math.random() * pool.length)];
   let qw = [10, 34, 32, 18, 6];
   const ls = s.luckLv * 0.5;
@@ -687,7 +885,10 @@ const emptySpawn = (extra: Partial<SpawnResult>): SpawnResult => ({
 });
 
 /** 从当前订单 queue 中拆 1 袋放到桌面（钱在结单发货时才入账，拆袋不给现金） */
-export function energyReserveForMachine(s: { managerLevel: number; fame?: number }): number { return Math.round(maxEnergy(s) * 0.25); }
+/** 半桶充沛线（活力达到桶容 50% 时收益效率接近满值） */
+export function energyReserveForMachine(s: { managerLevel: number; fame?: number; autoLv?: number }): number {
+  return Math.round(maxEnergy(s) * 0.5);
+}
 export function spawnBag(s: IncState, forceColor?: number, isAuto = false): SpawnResult {
   ensureCurrentOrder(s);
   const o = s.currentOrder;
@@ -696,16 +897,14 @@ export function spawnBag(s: IncState, forceColor?: number, isAuto = false): Spaw
   for (let i = 0; i < BOARD_SLOTS; i++) if (!s.board[i]) emptySlots.push(i);
   if (emptySlots.length === 0) return emptySpawn({ boardFull: true });
   regenEnergy(s, Date.now());
-  const eCost = energyCostPerBag(s);
-  if (s.energy + 1e-9 < eCost) return emptySpawn({ noEnergy: true });
-  // 自动拆袋机省电保护：拆完这袋若会跌破储备线（上限 25%）则歇工省电，把储备留给玩家手动拆
-  if (isAuto && s.energy - eCost < energyReserveForMachine(s) - 1e-9) return emptySpawn({ noEnergy: true });
-
+  const eCost = isAuto ? autoEnergyCost(s) : energyCostPerBag(s);
+  // 软活力经济：电量扣到 0 为止但绝不硬卡拆袋，活力高低只决定本袋出货金与碰对提成的状态效率
   s.energy = Math.max(0, Math.round((s.energy - eCost) * 1000) / 1000);
   o.queue--;
   o.opened++;
   s.lifetimeBags++;
   o.lastActionAt = Date.now();
+  o.bagFee = (typeof o.bagFee === 'number' ? o.bagFee : 0) + o.packPrice * 0.5 * profitMult(s) * stateYieldMult(s) * orderPlatformSubsidyMult(s);
 
   const color = typeof forceColor === 'number' ? forceColor : Math.floor(Math.random() * INC_COLORS.length);
   let wishHit = false, bonusAdded = 0;
@@ -722,7 +921,7 @@ export function spawnBag(s: IncState, forceColor?: number, isAuto = false): Spaw
   let t = rollToy(s, o.seriesId); // 按顾客点单的系列出货！
   // 欧气品控 Lv.3 质变：每单保底至少 1 件高货摆上展示架（前 4 袋没出高货第 5 袋必补 SR）！
   if (s.luckLv >= 3 && o.rareRarities.length === 0 && o.opened >= 5 && t.rarity !== 'SP' && t.rarity !== 'SE' && t.rarity !== 'SR' && t.rarity !== 'M') {
-    const srPool = (Object.values(TOY_MAP) as { id: string; name: string; series: SeriesId; rarity: string }[]).filter((x) => x.series === o.seriesId && x.rarity === 'SR');
+    const srPool = getToyPool(o.seriesId, 'SR');
     if (srPool.length > 0) {
       const pick = srPool[Math.floor(Math.random() * srPool.length)];
       t = { id: pick.id, name: pick.name, isMeme: false, rarity: 'SR', qIdx: 2 };
@@ -731,6 +930,9 @@ export function spawnBag(s: IncState, forceColor?: number, isAuto = false): Spaw
   const rec = s.toys[t.id] || (s.toys[t.id] = { copies: 0, star: 1, shards: 0, bestQ: t.qIdx });
   rec.copies++;
   if (!t.isMeme && t.qIdx > rec.bestQ) rec.bestQ = t.qIdx;
+  const stVer = s as IncState & { __toysVer?: number };
+  if (!Object.prototype.hasOwnProperty.call(stVer, '__toysVer')) Object.defineProperty(stVer, '__toysVer', { value: 1, writable: true, configurable: true, enumerable: false });
+  else stVer.__toysVer = (stVer.__toysVer || 0) + 1;
   const isNew = rec.copies === 1;
   if (t.rarity === 'SP') o.spInOrder++;
   if (t.rarity === 'SE') o.seInOrder++;
@@ -744,7 +946,7 @@ export function spawnBag(s: IncState, forceColor?: number, isAuto = false): Spaw
       s.lastEnergyAt = Date.now();
     }
     const prevFameTier = fameTierIndex(s);
-    const fameGain = fameForRarity(t.rarity);
+    const fameGain = Math.round(fameForRarity(t.rarity) * orderFameMult(s) * (1 + (s.luckLv || 0) * 0.08) * 100) / 100;
     s.fame = (typeof s.fame === 'number' && Number.isFinite(s.fame) ? s.fame : 0) + fameGain;
     o.fameGainedInOrder = (o.fameGainedInOrder || 0) + fameGain;
     const newFameTier = fameTierIndex(s);
@@ -792,9 +994,9 @@ export function spawnBag(s: IncState, forceColor?: number, isAuto = false): Spaw
 }
 
 // 新牌型奖励倍率（多给钱与小费，不加袋！）
-export const SAME_REWARD_MULT = 1.6; // 同款碰提成倍率
-export const TRIPLE_REWARD_MULT = 2.8; // 三连大满贯提成倍率（一次消3只，另加拆2袋）
-export const TRIPLE_TIP_BONUS = 0.12; // 三连大满贯给本单小费加成
+export const SAME_REWARD_MULT = 1.5; // 同款碰提成倍率
+export const TRIPLE_REWARD_MULT = 2.5; // 三连大满贯提成倍率（一次消3只，另加拆2袋）
+export const TRIPLE_TIP_BONUS = 0.04; // 三连大满贯给本单小费加成
 
 // 4×3 桌面共 14 条三连线路：横 6 条、竖 4 条、斜 4 条（均为连续 3 格）
 export const BOARD_LINES: number[][] = (() => {
@@ -858,7 +1060,7 @@ export function findPairOnBoard(s: IncState): [number, number] | null {
   return null;
 }
 
-export function pairSlots(s: IncState, slotA: number, slotB: number, combo = 0): PairResult {
+export function pairSlots(s: IncState, slotA: number, slotB: number, combo = 0, byArm = false): PairResult {
   const a = s.board[slotA], b = s.board[slotB];
   if (!a || !b || slotA === slotB) return { ok: false, kind: 'pair', reason: '这两格不能配对', slotA, slotB, idA: '', idB: '', name: '', color: 0, reward: 0, combo };
   if (!canPairItems(a, b)) return { ok: false, kind: 'pair', reason: '衬卡底色不同不能碰！找相同底色的伙伴吧！', slotA, slotB, idA: a.id, idB: b.id, name: '', color: a.color, reward: 0, combo };
@@ -893,8 +1095,9 @@ export function pairSlots(s: IncState, slotA: number, slotB: number, combo = 0):
   if (o) {
     o.pairs++;
     s.pairCount++;
-    const comboMult = 1 + Math.min(0.5, (o.pairs - 1) * 0.03);
-    const base = o.packPrice * 0.45 * profitMult(s) * comboMult;
+    const comboMult = 1 + Math.min(0.6, (o.pairs - 1) * 0.025);
+    const armBonus = byArm ? Math.pow(1.065, s.pairerLv) : 1; // 机械手专属提成独立倍率：每级 ×1.065（稳定成长且保持小票收入结构均衡）
+    const base = o.packPrice * 0.55 * profitMult(s) * comboMult * armBonus * stateYieldMult(s) * orderPlatformSubsidyMult(s);
     if (kind === 'triple') {
       reward = base * TRIPLE_REWARD_MULT;
       o.tipBonus += TRIPLE_TIP_BONUS;
@@ -914,10 +1117,10 @@ export function pairSlots(s: IncState, slotA: number, slotB: number, combo = 0):
       o.bonusLeft -= pairBagBonus;
     }
 
-    // 清台大奖：桌面碰光且距上次清台已拆 >=3 袋 -> 加拆 3 袋进队列（共用 bonusLeft 额度池）
+    // 清台大奖：桌面碰光且距上次清台已拆 >=3 袋 -> 加拆 2 袋进队列（共用 bonusLeft 额度池）
     const boardNowEmpty = s.board.every((x) => !x);
     if (boardNowEmpty && o.opened - o.lastClearOpened >= 3 && o.bonusLeft > 0) {
-      clearBonus = Math.min(3, o.bonusLeft);
+      clearBonus = Math.min(2, o.bonusLeft);
       o.queue += clearBonus;
       o.bonusLeft -= clearBonus;
       o.lastClearOpened = o.opened;
@@ -936,30 +1139,35 @@ export function pairSlots(s: IncState, slotA: number, slotB: number, combo = 0):
 export function autoPairOnce(s: IncState, combo = 0): PairResult | null {
   const found = findBestArmMove(s);
   if (!found) return null;
-  return pairSlots(s, found[0], found[1], combo);
+  return pairSlots(s, found[0], found[1], combo, true);
 }
 
 /** 机械手单步智能动作：有对可碰优先碰（三连>同款>同色）；无对可碰且机械手 Lv.3+ 时自动「摆阵」挪同色公仔到听牌空位凑三连！ */
 export function armSmartStep(s: IncState, combo = 0): { type: 'pair'; res: PairResult } | { type: 'move'; fromSlot: number; toSlot: number } | null {
   // 1) 桌面上已有成型三连：优先碰三连大满贯！
-  const triples = findTripleLines(s);
-  if (triples.length > 0) {
-    const r = pairSlots(s, triples[0][0], triples[0][1], combo);
-    if (r.ok) return { type: 'pair', res: r };
+  for (let li = 0; li < BOARD_LINES.length; li++) {
+    const line = BOARD_LINES[li];
+    const ta = s.board[line[0]], tb = s.board[line[1]], tc = s.board[line[2]];
+    if (ta && tb && tc && ta.color === tb.color && tb.color === tc.color) {
+      const r = pairSlots(s, line[0], line[1], combo, true);
+      if (r.ok) return { type: 'pair', res: r };
+    }
   }
 
-  // 2) Lv.3+ 智能摆阵：宁可先忍住不碰普通对子，把第 3 只同色挪到听牌空位凑三连大满贯！
-  if (s.pairerLv >= 3) {
-    for (const line of BOARD_LINES) {
-      const items = line.map((sl) => s.board[sl]);
-      const emptyIdx = items.findIndex((x) => !x);
-      if (emptyIdx < 0) continue;
-      const others = items.filter(Boolean) as NonNullable<typeof items[number]>[];
-      if (others.length !== 2 || others[0].color !== others[1].color) continue;
-      const needColor = others[0].color;
-      const targetSlot = line[emptyIdx];
+  // 2) Lv.3+ 智能摆阵：桌面较空（<=8 件）时优先把第 3 只同色挪到听牌空位凑三连；桌面拥挤时优先直接碰对清桌防堵死！
+  let boardCount = 0;
+  for (let i = 0; i < BOARD_SLOTS; i++) if (s.board[i]) boardCount++;
+  if (s.pairerLv >= 3 && boardCount <= 8) {
+    for (let li = 0; li < BOARD_LINES.length; li++) {
+      const line = BOARD_LINES[li];
+      const b0 = s.board[line[0]], b1 = s.board[line[1]], b2 = s.board[line[2]];
+      let needColor = -1, targetSlot = -1;
+      if (b0 && b1 && !b2 && b0.color === b1.color) { needColor = b0.color; targetSlot = line[2]; }
+      else if (b0 && b2 && !b1 && b0.color === b2.color) { needColor = b0.color; targetSlot = line[1]; }
+      else if (b1 && b2 && !b0 && b1.color === b2.color) { needColor = b1.color; targetSlot = line[0]; }
+      if (needColor < 0 || targetSlot < 0) continue;
       for (let fromSlot = 0; fromSlot < BOARD_SLOTS; fromSlot++) {
-        if (line.includes(fromSlot)) continue;
+        if (fromSlot === line[0] || fromSlot === line[1] || fromSlot === line[2]) continue;
         const cand = s.board[fromSlot];
         if (cand && cand.color === needColor) {
           const o = s.currentOrder;
@@ -972,7 +1180,7 @@ export function armSmartStep(s: IncState, combo = 0): { type: 'pair'; res: PairR
     }
   }
 
-  // 3) 无三连可碰/可摆：按普通优先级碰（同色同款 1.8x > 普通同色）
+  // 3) 无三连可碰/可摆：按普通优先级碰（同色同款 1.5x > 普通同色）
   const firstByColorId: Record<string, number> = {};
   const firstByColor: Record<number, number> = {};
   for (let i = 0; i < BOARD_SLOTS; i++) {
@@ -980,11 +1188,11 @@ export function armSmartStep(s: IncState, combo = 0): { type: 'pair'; res: PairR
     if (!b) continue;
     const key = `${b.color}:${b.id}`;
     if (firstByColorId[key] !== undefined) {
-      const r = pairSlots(s, firstByColorId[key], i, combo);
+      const r = pairSlots(s, firstByColorId[key], i, combo, true);
       if (r.ok) return { type: 'pair', res: r };
     }
     if (firstByColor[b.color] !== undefined) {
-      const r = pairSlots(s, firstByColor[b.color], i, combo);
+      const r = pairSlots(s, firstByColor[b.color], i, combo, true);
       if (r.ok) return { type: 'pair', res: r };
     }
     if (firstByColorId[key] === undefined) firstByColorId[key] = i;
@@ -997,15 +1205,15 @@ export interface MilestoneDef { id: string; title: string; reward: number; check
 export const INC_MILESTONES: MilestoneDef[] = [
   { id: 'm_order1', title: '完成第 1 单生意（结单发货）', reward: 40, check: (s) => s.ordersDone >= 1, progress: (s) => `${Math.min(1, s.ordersDone)}/1 单` },
   { id: 'm_pairer', title: '左栏购置「配对机械手」Lv.1', reward: 80, check: (s) => s.pairerLv >= 1, progress: (s) => (s.pairerLv >= 1 ? '已购置' : '点左栏 ¥160 购置') },
-  { id: 'm_mg2', title: '累计升级 5 次，晋升主播 Lv.2', reward: 150, check: (s) => s.managerLevel >= 2, progress: (s) => `已升级 ${s.totalUpgradesBought}/5 次` },
+  { id: 'm_mg2', title: '主播晋升 Lv.2（需主播经验 35）', reward: 150, check: (s) => s.managerLevel >= 2, progress: (s) => `主播经验 ${Math.min(35, Math.floor(promotionXp(s)))}/35` },
   { id: 'm_auto', title: '购置「自动拆袋机」Lv.1', reward: 150, check: (s) => s.autoLv >= 1, progress: (s) => (s.autoLv >= 1 ? '已购置' : '点左栏 ¥320 购置') },
-  { id: 'm_bat5', title: '电池扩容升 Lv.5（省电I：每袋 2→1.8 活力）', reward: 200, check: (s) => (s.batteryLv || 0) >= 5, progress: (s) => `电池 Lv.${s.batteryLv || 0}/5` },
+  { id: 'm_bat5', title: '电池扩容升 Lv.5（省电：每袋 2→1.85 活力，全店收益+8%）', reward: 200, check: (s) => (s.batteryLv || 0) >= 5, progress: (s) => `电池 Lv.${s.batteryLv || 0}/5` },
   { id: 'm_pairer3', title: '机械手升 Lv.3 解锁「智能摆阵」', reward: 260, check: (s) => s.pairerLv >= 3, progress: (s) => `机械手 Lv.${s.pairerLv}/3` },
   { id: 'm_ocean', title: '授权解锁「深海果冻」新货盘', reward: 500, check: (s) => s.unlocked.includes('ocean'), progress: (s) => `授权金 ¥${fmtCN(Math.min(s.cash, INC_SERIES_MAP.ocean.unlockCost))}/${fmtCN(INC_SERIES_MAP.ocean.unlockCost)}` },
-  { id: 'm_mg3', title: '累计升级 14 次，晋升主播 Lv.3', reward: 800, check: (s) => s.managerLevel >= 3, progress: (s) => `已升级 ${s.totalUpgradesBought}/14 次` },
+  { id: 'm_mg3', title: '主播晋升 Lv.3（需主播经验 100）', reward: 800, check: (s) => s.managerLevel >= 3, progress: (s) => `主播经验 ${Math.min(100, Math.floor(promotionXp(s)))}/100` },
   { id: 'm_fame_2', title: '人气值达到 650（淘汰 6 袋小单）', reward: 800, check: (s) => (s.fame || 0) >= 650, progress: (s) => `人气 ${Math.floor(s.fame || 0)}/650` },
   { id: 'm_mg5', title: '晋升主播 Lv.5（全场收益加成）', reward: 3000, check: (s) => s.managerLevel >= 5, progress: (s) => `主播 Lv.${s.managerLevel}/5` },
-  { id: 'm_branch1', title: '开出第 1 家连锁分店（全场收益+80%）', reward: 8000, check: (s) => s.branches >= 1, progress: (s) => `${s.branches}/1` },
+  { id: 'm_branch1', title: '开出第 1 家连锁分店（全店收益 +20%）', reward: 20000, check: (s) => s.branches >= 1, progress: (s) => `${s.branches}/1` },
 ];
 
 export function checkMilestones(s: IncState): MilestoneDef[] {
@@ -1026,9 +1234,12 @@ export function applyOffline(s: IncState): { seconds: number; gain: number } | n
   const sec = Math.max(0, (now - (s.lastSavedAt || now)) / 1000);
   if (sec < 30) return null;
   const capped = Math.min(sec, 8 * 3600);
-  const ps = totalIncomePerSec(s);
+  const r1 = simulateIdleIncome(s, 0, 20261229);
+  const r2 = simulateIdleIncome(s, 0, 555777);
+  const ps = (r1.totalPS + r2.totalPS) / 2;
   if (ps <= 0.01) return null;
-  const gain = Math.floor(ps * capped * 0.85);
+  // 离线按 30 分钟前瞻平均速率线性折算时长（避免超长离线把人气滚雪球复利算进去导致离线反超在线）
+  const gain = Math.floor(ps * capped * OFFLINE_EFFICIENCY);
   s.cash += gain; s.totalEarned += gain;
   // 离线已按速率总结算，重置做了一半的当前单，防止本单提成重复发放
   s.board = Array(BOARD_SLOTS).fill(null);
@@ -1038,7 +1249,7 @@ export function applyOffline(s: IncState): { seconds: number; gain: number } | n
   s.orderCooldownUntil = 0;
   ensureCurrentOrder(s, now);
   s.lastSavedAt = now;
-  s.energy = maxEnergy(s);
+  s.energy = Math.max(s.energy, maxEnergy(s));
   s.lastEnergyAt = now;
   return { seconds: capped, gain };
 }

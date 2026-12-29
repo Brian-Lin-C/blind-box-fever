@@ -83,25 +83,36 @@ export const TutorialGuide: React.FC<{
     };
   }, [view.targetSelector, stepIndex]);
 
-  // 实操步骤自动滚动时，把目标放在「气泡下方安全区」，保证目标完整露出不被遮挡
+  // 实操步骤自动滚动时，把目标放在「气泡下方安全区」，保证目标完整露出不被遮挡（兼容 window 与内层滚动容器）
   useEffect(() => {
     if (!view.targetSelector || view.placement === 'center') return;
     const scrollIfNeeded = (smooth: boolean) => {
-      const el = document.querySelector(view.targetSelector || '');
+      const sel = view.targetSelector || '';
+      const el = document.querySelector(sel);
       if (!el) return;
       const r = el.getBoundingClientRect();
       if (r.width === 0 || r.height === 0) return;
       if (window.innerWidth >= 1280) return; // 宽屏桌面不滚动（整体固定一屏）
       const safeTop = topDockRef.current + bubbleHRef.current + 10;
       const safeBottom = window.innerHeight - 16;
-      if (r.top < safeTop || r.bottom > safeBottom) {
-        const desiredCenter = (safeTop + safeBottom) / 2;
-        const curCenter = r.top + r.height / 2;
-        window.scrollBy({ top: curCenter - desiredCenter, behavior: smooth ? 'smooth' : 'auto' });
+      if (r.top >= safeTop && r.bottom <= safeBottom) return; // 已完全处于安全区，不再打扰玩家手动位置
+      const desiredCenter = (safeTop + safeBottom) / 2;
+      const delta = (r.top + r.height / 2) - desiredCenter;
+      // 找最近的实际可滚动祖先容器（若没有则回退 window）
+      let scroller: HTMLElement | null = el.parentElement;
+      while (scroller && scroller !== document.body) {
+        const oy = getComputedStyle(scroller).overflowY;
+        if ((oy === 'auto' || oy === 'scroll') && scroller.scrollHeight > scroller.clientHeight + 4) break;
+        scroller = scroller.parentElement;
+      }
+      if (scroller && scroller !== document.body) {
+        scroller.scrollBy({ top: delta, behavior: smooth ? 'smooth' : 'auto' });
+      } else {
+        window.scrollBy({ top: delta, behavior: smooth ? 'smooth' : 'auto' });
       }
     };
-    const t1 = window.setTimeout(() => scrollIfNeeded(true), 160);
-    const t2 = window.setTimeout(() => scrollIfNeeded(false), 650);
+    const t1 = window.setTimeout(() => scrollIfNeeded(true), 90);
+    const t2 = window.setTimeout(() => scrollIfNeeded(false), 420); // 0.42s 内立即停稳，避免按钮滑走导致玩家点空
     return () => { window.clearTimeout(t1); window.clearTimeout(t2); };
   }, [view.targetSelector, view.placement, stepIndex]);
 

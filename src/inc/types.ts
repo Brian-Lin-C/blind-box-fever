@@ -46,6 +46,7 @@ export interface CustomerOrder {
   lastClearOpened: number; // 上次清台时的已拆袋数（防刷清台）
   pairs: number; // 本单已碰对数
   pairCash: number; // 本单累计配对提成（结单时统一入账）
+  bagFee: number; // 本单累计开袋出货金（每拆 1 袋立即按当时活力状态效率累计）
   tipBonus: number; // 隐藏款/三连等给小费带来的加成倍率
   heatAtStart: number; // 开单时顾客的排队热乎度（决定热乎小费加成）
   wishHits: number; // 本单许愿命中次数
@@ -63,6 +64,7 @@ export interface OrderSummary {
   avatar: string;
   packLabel: string;
   baseFee: number;
+  bagFee: number; // 开袋出货金（每袋都给）
   pairCash: number;
   tip: number;
   leftover: number;

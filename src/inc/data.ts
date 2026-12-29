@@ -27,11 +27,11 @@ export interface IncSeriesMeta {
 
 export const INC_SERIES: IncSeriesMeta[] = [
   { id: 'forest', name: '森林茶会', short: '森林', packPrice: 10, unlockCost: 0, accent: '#34d399', tagline: '奶油薄荷 · 软萌下午茶' },
-  { id: 'ocean', name: '深海果冻', short: '深海', packPrice: 40, unlockCost: 2200, accent: '#38bdf8', tagline: '半透果冻珠光 · Q弹海灵' },
-  { id: 'sweet', name: '甜心烘焙坊', short: '甜心', packPrice: 160, unlockCost: 90000, accent: '#f472b6', tagline: '草莓糖霜 · 甜心烘焙' },
-  { id: 'magma', name: '暗黑机甲', short: '机甲', packPrice: 700, unlockCost: 2000000, accent: '#f43f5e', tagline: '黑金装甲 · 硬核帅萌' },
-  { id: 'astral', name: '星界神话', short: '星界', packPrice: 3000, unlockCost: 35000000, accent: '#c084fc', tagline: '紫金水晶 · 神话星辉' },
-  { id: 'cyber', name: '赛博霓虹', short: '赛博', packPrice: 15000, unlockCost: 500000000, accent: '#22d3ee', tagline: '霓虹夜光 · 赛博潮玩' },
+  { id: 'ocean', name: '深海果冻', short: '深海', packPrice: 40, unlockCost: 3500, accent: '#38bdf8', tagline: '半透果冻珠光 · Q弹海灵' },
+  { id: 'sweet', name: '甜心烘焙坊', short: '甜心', packPrice: 160, unlockCost: 80000, accent: '#f472b6', tagline: '草莓糖霜 · 甜心烘焙' },
+  { id: 'magma', name: '暗黑机甲', short: '机甲', packPrice: 700, unlockCost: 900000, accent: '#f43f5e', tagline: '黑金装甲 · 硬核帅萌' },
+  { id: 'astral', name: '星界神话', short: '星界', packPrice: 3000, unlockCost: 20000000, accent: '#c084fc', tagline: '紫金水晶 · 神话星辉' },
+  { id: 'cyber', name: '赛博霓虹', short: '赛博', packPrice: 15000, unlockCost: 1000000000, accent: '#22d3ee', tagline: '霓虹夜光 · 赛博潮玩' },
 ];
 export const INC_SERIES_MAP: Record<SeriesId, IncSeriesMeta> = Object.fromEntries(INC_SERIES.map((s) => [s.id, s])) as Record<SeriesId, IncSeriesMeta>;
 
@@ -56,7 +56,7 @@ export const SELL_RARITY_MULT: Record<string, number> = { N: 0.42, R: 0.95, SR: 
 export const STAR_CHARM_MULT = [1, 1.25, 1.55, 1.9, 2.4];
 
 // 展柜每秒租金基准 = 所属系列袋价 * shelfUnit * starMult * qualityShelfMult
-export const SHELF_UNIT: Record<string, number> = { N: 0.003, R: 0.008, SR: 0.025, SP: 0.09, SE: 0.28, M: 0.012 };
+export const SHELF_UNIT: Record<string, number> = { N: 0.0006, R: 0.0016, SR: 0.005, SP: 0.018, SE: 0.055, M: 0.0024 };
 export const Q_SHELF_MULT = [0.7, 0.85, 1.0, 1.2, 1.45];
 
 export const DUP_SHARDS: Record<string, number> = { N: 2, R: 3, SR: 6, SP: 15, SE: 30 };
@@ -144,20 +144,25 @@ export interface FameTier {
   queueCap: number; // 排队顾客预览人数上限（单量直观体现）
   capMult: number; // 每单加袋额度倍率
   tipAdd: number; // 人气小费比例加成
+  orderMult: number; // 平台人气订单分成（乘在所有订单收入上：人气越高单越值钱，真实拉动收益！）
   weights: number[]; // [6袋, 8袋, 17袋, 30袋, 45袋] 套餐权重
   unlockText: string; // 本档核心变化说明
 }
 
 export const FAME_TIERS: FameTier[] = [
-  { tier: 0, title: '冷启动直播间', need: 0, restMs: 5000, queueCap: 3, capMult: 1.0, tipAdd: 0, weights: [35, 65, 0, 0, 0], unlockText: '拆出高货与隐藏款可涨人气' },
-  { tier: 1, title: '小有名气', need: 80, restMs: 4600, queueCap: 4, capMult: 1.05, tipAdd: 0.05, weights: [25, 65, 10, 0, 0], unlockText: '排队增至 4 人 · 小费 +5%' },
-  { tier: 2, title: '初露锋芒', need: 260, restMs: 4200, queueCap: 4, capMult: 1.1, tipAdd: 0.1, weights: [15, 55, 30, 0, 0], unlockText: '解锁 17 袋加量套餐！' },
-  { tier: 3, title: '人气主播', need: 650, restMs: 3900, queueCap: 5, capMult: 1.15, tipAdd: 0.16, weights: [0, 55, 45, 0, 0], unlockText: '淘汰 6 袋小单！排队 5 人' },
-  { tier: 4, title: '热门推荐', need: 1500, restMs: 3700, queueCap: 5, capMult: 1.2, tipAdd: 0.24, weights: [0, 40, 45, 15, 0], unlockText: '解锁 30 袋豪横大单！' },
-  { tier: 5, title: '榜单常客', need: 3200, restMs: 3500, queueCap: 5, capMult: 1.25, tipAdd: 0.32, weights: [0, 25, 45, 27, 3], unlockText: '大单占比提升 · 小费 +32%' },
-  { tier: 6, title: '全站爆款', need: 6500, restMs: 3400, queueCap: 6, capMult: 1.3, tipAdd: 0.42, weights: [0, 12, 40, 34, 14], unlockText: '解锁 45 袋端箱！排队 6 人' },
-  { tier: 7, title: '顶流直播间', need: 12000, restMs: 3300, queueCap: 6, capMult: 1.35, tipAdd: 0.52, weights: [0, 0, 30, 45, 25], unlockText: '淘汰 8 袋小单！全是加量单' },
-  { tier: 8, title: '传奇带货王', need: 22000, restMs: 3200, queueCap: 6, capMult: 1.4, tipAdd: 0.65, weights: [0, 0, 14, 44, 42], unlockText: '顶流豪华订单结构拉满' },
+  { tier: 0, title: '冷启动直播间', need: 0, restMs: 5000, queueCap: 3, capMult: 1.0, tipAdd: 0, orderMult: 1.0, weights: [35, 65, 0, 0, 0], unlockText: '拆高货涨人气，人气越高订单分成越多' },
+  { tier: 1, title: '小有名气', need: 80, restMs: 4600, queueCap: 4, capMult: 1.05, tipAdd: 0.02, orderMult: 1.06, weights: [25, 65, 10, 0, 0], unlockText: '订单分成 ×1.06 · 排队 4 人' },
+  { tier: 2, title: '初露锋芒', need: 260, restMs: 4200, queueCap: 4, capMult: 1.1, tipAdd: 0.03, orderMult: 1.14, weights: [15, 55, 30, 0, 0], unlockText: '解锁 17 袋加量套餐 · 订单分成 ×1.14' },
+  { tier: 3, title: '人气主播', need: 650, restMs: 3900, queueCap: 5, capMult: 1.15, tipAdd: 0.045, orderMult: 1.24, weights: [0, 55, 45, 0, 0], unlockText: '淘汰 6 袋小单 · 订单分成 ×1.24' },
+  { tier: 4, title: '热门推荐', need: 1500, restMs: 3700, queueCap: 5, capMult: 1.2, tipAdd: 0.06, orderMult: 1.36, weights: [0, 40, 45, 15, 0], unlockText: '解锁 30 袋豪横大单 · 订单分成 ×1.36' },
+  { tier: 5, title: '榜单常客', need: 3200, restMs: 3500, queueCap: 5, capMult: 1.25, tipAdd: 0.08, orderMult: 1.5, weights: [0, 25, 45, 27, 3], unlockText: '订单分成 ×1.5 · 大单占比提升' },
+  { tier: 6, title: '全站爆款', need: 6500, restMs: 3400, queueCap: 6, capMult: 1.3, tipAdd: 0.1, orderMult: 1.66, weights: [0, 12, 40, 34, 14], unlockText: '解锁 45 袋端箱 · 订单分成 ×1.66' },
+  { tier: 7, title: '顶流直播间', need: 13500, restMs: 3300, queueCap: 6, capMult: 1.35, tipAdd: 0.12, orderMult: 1.85, weights: [0, 0, 30, 45, 25], unlockText: '淘汰 8 袋小单 · 订单分成 ×1.85' },
+  { tier: 8, title: '传奇带货王', need: 26000, restMs: 3200, queueCap: 6, capMult: 1.4, tipAdd: 0.14, orderMult: 2.08, weights: [0, 0, 14, 44, 42], unlockText: '订单分成 ×2.08 · 豪华订单结构' },
+  { tier: 9, title: '超人气直播间', need: 42000, restMs: 3150, queueCap: 6, capMult: 1.45, tipAdd: 0.16, orderMult: 2.35, weights: [0, 0, 10, 42, 48], unlockText: '端箱占比提升 · 订单分成 ×2.35' },
+  { tier: 10, title: '现象级主播', need: 65000, restMs: 3100, queueCap: 6, capMult: 1.5, tipAdd: 0.18, orderMult: 2.68, weights: [0, 0, 8, 40, 52], unlockText: '交接提速 · 订单分成 ×2.68' },
+  { tier: 11, title: '全网顶流', need: 95000, restMs: 3000, queueCap: 6, capMult: 1.55, tipAdd: 0.2, orderMult: 3.08, weights: [0, 0, 6, 38, 56], unlockText: '几乎全端箱 · 订单分成 ×3.08' },
+  { tier: 12, title: '传奇带货之神', need: 140000, restMs: 3000, queueCap: 6, capMult: 1.6, tipAdd: 0.22, orderMult: 3.6, weights: [0, 0, 5, 35, 60], unlockText: '人气之巅 · 订单分成 ×3.6' },
 ];
 
 export const CUSTOMER_POOL: { name: string; avatar: string }[] = [
