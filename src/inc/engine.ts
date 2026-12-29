@@ -19,6 +19,8 @@ export function createIncState(): IncState {
     version: 1,
     cash: 30,
     fame: 0,
+    energy: 100, // 初始满桶（create 内对齐 maxEnergy）
+    lastEnergyAt: Date.now(),
     totalEarned: 0,
     lifetimeBags: 0,
     pairCount: 0,
@@ -53,6 +55,8 @@ export function createIncState(): IncState {
     tutorialDone: false,
     settings: { soundOn: true, showHiddenModal: false },
   };
+  s.energy = maxEnergy(s); // 初始满桶
+  s.lastEnergyAt = Date.now();
   // 第 1 位顾客固定为标准套餐「拍 1 拆 8」并许愿一个直观的颜色，方便开局秒懂
   ensureQueueFilled(s);
   const first = s.nextQueue.shift()!;
@@ -105,6 +109,8 @@ export function loadIncState(): IncState {
       totalUpgradesBought: typeof p.totalUpgradesBought === 'number' ? p.totalUpgradesBought : 0,
       ordersDone: typeof p.ordersDone === 'number' ? p.ordersDone : 0,
       fame: typeof (p as unknown as { fame?: number }).fame === 'number' && Number.isFinite((p as unknown as { fame?: number }).fame) ? Math.max(0, (p as unknown as { fame?: number }).fame!) : 0,
+      energy: typeof (p as unknown as { energy?: number }).energy === 'number' && Number.isFinite((p as unknown as { energy?: number }).energy) ? Math.max(0, (p as unknown as { energy?: number }).energy!) : 100,
+      lastEnergyAt: typeof (p as unknown as { lastEnergyAt?: number }).lastEnergyAt === 'number' ? (p as unknown as { lastEnergyAt?: number }).lastEnergyAt! : (typeof p.lastSavedAt === 'number' ? p.lastSavedAt : Date.now()),
       nextQueue: Array.isArray(p.nextQueue) ? p.nextQueue.map((q) => ({ ...q, seriesId: q.seriesId || p.seriesId || 'forest', heat: typeof q.heat === 'number' ? q.heat : 1 })) : [],
       currentOrder: !isLegacy && p.currentOrder ? p.currentOrder : null,
       board: Array.isArray(p.board) && p.board.length === BOARD_SLOTS ? p.board.map((b, i) => (b ? { ...b, slot: i } : null)) : Array(BOARD_SLOTS).fill(null),
@@ -114,6 +120,7 @@ export function loadIncState(): IncState {
     };
     if (isLegacy) s.milestonesClaimed = [];
     if (s.currentOrder && typeof s.currentOrder.fameGainedInOrder !== 'number') s.currentOrder.fameGainedInOrder = 0;
+    regenEnergy(s, Date.now());
     ensureCurrentOrder(s, Date.now());
     return s;
   } catch {
@@ -149,6 +156,32 @@ export function fameProgress(s: { fame?: number }) {
   };
 }
 export function orderRestMs(s: IncState): number { return fameTierInfo(s).restMs; }
+
+// ================= 活力值系统（拆袋消耗 · 时间回复 · 大隐藏回血超充） =================
+export const ENERGY_COST_PER_BAG = 1; // 拆 1 袋包裹耗 1 点活力（手动与自动拆袋机统一）
+export function maxEnergy(s: { managerLevel: number; fame?: number }): number {
+  return 100 + fameTierIndex(s) * 15 + (s.managerLevel - 1) * 6; // 起步 100，随人气与主播缓扩
+}
+export function energyRegenPerSec(s: { managerLevel: number; fame?: number }): number {
+  return 0.45 + fameTierIndex(s) * 0.05 + (s.managerLevel - 1) * 0.02; // 基础 0.45/s，配合大隐藏固定回血约 1.8 倍收敛放大
+}
+export function seEnergyRecover(s: { managerLevel: number }): number {
+  // 大隐藏固定大补（不随上限同比膨胀，保证收敛不永动），起步 +80 活力
+  return 70;
+}
+/** 按真实时间流逝补充活力：仅在低于上限时回复至上限，超充部分不会自动消耗 */
+export function regenEnergy(s: IncState, now = Date.now()): boolean {
+  const cap = maxEnergy(s);
+  if (typeof s.energy !== 'number' || !Number.isFinite(s.energy)) s.energy = cap;
+  const last = typeof s.lastEnergyAt === 'number' && Number.isFinite(s.lastEnergyAt) ? s.lastEnergyAt : now;
+  const dt = Math.max(0, (now - last) / 1000);
+  s.lastEnergyAt = now;
+  if (dt <= 0 || s.energy >= cap) return false;
+  const next = Math.min(cap, s.energy + energyRegenPerSec(s) * dt);
+  const changed = next - s.energy > 1e-7;
+  s.energy = next;
+  return changed;
+}
 export function queuePreviewCap(s: IncState): number { return fameTierInfo(s).queueCap; }
 
 // ================= 速率与倍率 =================
@@ -423,8 +456,14 @@ export function estimatePairPerSec(s: IncState): number {
   const avgTierTip = ORDER_TIERS.reduce((acc, _t, i) => acc + i * 0.08 * (ws[i] / totW), 0);
   const estTip = avgFee * (0.2 + 0.02 * estPairs + 0.008 * (estBags - avgBase) + avgTierTip + 0.2 + fameTierInfo(s).tipAdd);
   const estOrderTotal = avgFee + estPairs * P * 0.55 * profitMult(s) + estTip + P * 0.2 * profitMult(s);
-  // 拆袋与机械手并行工作，瓶颈取较慢者
-  const workTime = Math.max(estBags / (autoRate(s) * autoBagsPerAction(s)), estPairs * pairerInterval(s) / mechanicalActionsPerTurn(s));
+  // 拆袋与机械手并行工作，同时受「活力可持续回复速度 + 大隐藏平均回血」约束（防止离线与挂机无视体力超速印钞）
+  const sePityCycleApprox = 145; // 含软保底的实测平均每只大隐藏间隔（袋）
+  const seEnergyPerBag = seEnergyRecover(s) / sePityCycleApprox; // 平均每袋由高货大隐藏补充的活力
+  const netEnergyPerBag = Math.max(0.25, ENERGY_COST_PER_BAG - Math.min(0.65, seEnergyPerBag));
+  const sustainableBagsPerSec = energyRegenPerSec(s) / netEnergyPerBag;
+  const machineBagsPerSec = s.autoLv > 0 ? autoRate(s) * autoBagsPerAction(s) : 0;
+  const effectiveBagsPerSec = Math.max(0.05, Math.min(machineBagsPerSec, sustainableBagsPerSec));
+  const workTime = Math.max(estBags / effectiveBagsPerSec, estPairs * pairerInterval(s) / mechanicalActionsPerTurn(s));
   const cycle = workTime + orderRestMs(s) / 1000 + SETTLE_BUFFER_MS / 1000;
   return estOrderTotal / cycle;
 }
@@ -614,14 +653,20 @@ const emptySpawn = (extra: Partial<SpawnResult>): SpawnResult => ({
 });
 
 /** 从当前订单 queue 中拆 1 袋放到桌面（钱在结单发货时才入账，拆袋不给现金） */
-export function spawnBag(s: IncState, forceColor?: number): SpawnResult {
+export function energyReserveForMachine(s: { managerLevel: number; fame?: number }): number { return Math.round(maxEnergy(s) * 0.6); }
+export function spawnBag(s: IncState, forceColor?: number, isAuto = false): SpawnResult {
   ensureCurrentOrder(s);
   const o = s.currentOrder;
   if (!o || o.queue <= 0) return emptySpawn({ outOfQueue: true });
   const emptySlots: number[] = [];
   for (let i = 0; i < BOARD_SLOTS; i++) if (!s.board[i]) emptySlots.push(i);
   if (emptySlots.length === 0) return emptySpawn({ boardFull: true });
+  regenEnergy(s, Date.now());
+  if (s.energy < ENERGY_COST_PER_BAG) return emptySpawn({ noEnergy: true });
+  // 自动拆袋机高水位省电：桶内低于上限 60% 时歇工省电，常备 60% 库存优先供玩家手动拆
+  if (isAuto && s.energy < energyReserveForMachine(s)) return emptySpawn({ noEnergy: true, boardFull: false });
 
+  s.energy = Math.max(0, s.energy - ENERGY_COST_PER_BAG);
   o.queue--;
   o.opened++;
   s.lifetimeBags++;
@@ -656,7 +701,13 @@ export function spawnBag(s: IncState, forceColor?: number): SpawnResult {
   if (t.rarity === 'SE') o.seInOrder++;
 
   // 高货（SR/SP/SE/名场面）不进对碰垫纸，直接摆上镜头展示架给直播间观众看！观众围观直接带来人气值！
+  let energyGain = 0;
   if (isShowcaseRarity(t.rarity)) {
+    if (t.rarity === 'SE') {
+      energyGain = seEnergyRecover(s);
+      s.energy = Math.round((s.energy + energyGain) * 100) / 100; // 直接注入活力，允许超充超过上限
+      s.lastEnergyAt = Date.now();
+    }
     const prevFameTier = fameTierIndex(s);
     const fameGain = fameForRarity(t.rarity);
     s.fame = (typeof s.fame === 'number' && Number.isFinite(s.fame) ? s.fame : 0) + fameGain;
@@ -684,7 +735,7 @@ export function spawnBag(s: IncState, forceColor?: number): SpawnResult {
     return {
       placed: false, slotIndex: -1, cashGain: 0, onShowcase: true,
       rarity: t.rarity, isNew, isMeme: t.isMeme, id: t.id, name: t.name, color, qIdx: t.qIdx,
-      wishHit, bonusAdded, fameGain, fameTierUpTitle,
+      wishHit, bonusAdded, fameGain, fameTierUpTitle, energyGain,
     };
   }
 
@@ -951,5 +1002,7 @@ export function applyOffline(s: IncState): { seconds: number; gain: number } | n
   s.orderCooldownUntil = 0;
   ensureCurrentOrder(s, now);
   s.lastSavedAt = now;
+  s.energy = maxEnergy(s);
+  s.lastEnergyAt = now;
   return { seconds: capped, gain };
 }

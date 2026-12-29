@@ -27,11 +27,11 @@ export interface IncSeriesMeta {
 
 export const INC_SERIES: IncSeriesMeta[] = [
   { id: 'forest', name: '森林茶会', short: '森林', packPrice: 10, unlockCost: 0, accent: '#34d399', tagline: '奶油薄荷 · 软萌下午茶' },
-  { id: 'ocean', name: '深海果冻', short: '深海', packPrice: 40, unlockCost: 3200, accent: '#38bdf8', tagline: '半透果冻珠光 · Q弹海灵' },
-  { id: 'sweet', name: '甜心烘焙坊', short: '甜心', packPrice: 160, unlockCost: 80000, accent: '#f472b6', tagline: '草莓糖霜 · 甜心烘焙' },
-  { id: 'magma', name: '暗黑机甲', short: '机甲', packPrice: 700, unlockCost: 1800000, accent: '#f43f5e', tagline: '黑金装甲 · 硬核帅萌' },
-  { id: 'astral', name: '星界神话', short: '星界', packPrice: 3000, unlockCost: 18000000, accent: '#c084fc', tagline: '紫金水晶 · 神话星辉' },
-  { id: 'cyber', name: '赛博霓虹', short: '赛博', packPrice: 15000, unlockCost: 150000000, accent: '#22d3ee', tagline: '霓虹夜光 · 赛博潮玩' },
+  { id: 'ocean', name: '深海果冻', short: '深海', packPrice: 40, unlockCost: 2600, accent: '#38bdf8', tagline: '半透果冻珠光 · Q弹海灵' },
+  { id: 'sweet', name: '甜心烘焙坊', short: '甜心', packPrice: 160, unlockCost: 60000, accent: '#f472b6', tagline: '草莓糖霜 · 甜心烘焙' },
+  { id: 'magma', name: '暗黑机甲', short: '机甲', packPrice: 700, unlockCost: 1200000, accent: '#f43f5e', tagline: '黑金装甲 · 硬核帅萌' },
+  { id: 'astral', name: '星界神话', short: '星界', packPrice: 3000, unlockCost: 20000000, accent: '#c084fc', tagline: '紫金水晶 · 神话星辉' },
+  { id: 'cyber', name: '赛博霓虹', short: '赛博', packPrice: 15000, unlockCost: 250000000, accent: '#22d3ee', tagline: '霓虹夜光 · 赛博潮玩' },
 ];
 export const INC_SERIES_MAP: Record<SeriesId, IncSeriesMeta> = Object.fromEntries(INC_SERIES.map((s) => [s.id, s])) as Record<SeriesId, IncSeriesMeta>;
 

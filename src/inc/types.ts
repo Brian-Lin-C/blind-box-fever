@@ -91,6 +91,8 @@ export interface IncState {
   version: number;
   cash: number;
   fame: number; // 直播间人气值（拆出隐藏/高货获得，只增不减，决定单量与单质量）
+  energy: number; // 活力值（拆 1 袋耗 1 点，低于上限随时间回复，大隐藏大补可超充，超充不自然消耗）
+  lastEnergyAt: number; // 上次结算活力时间戳（ms）
   totalEarned: number;
   lifetimeBags: number;
   pairCount: number;
@@ -141,6 +143,8 @@ export interface SpawnResult {
   qIdx: number;
   wishHit?: boolean; // 是否拆中本单许愿衬卡色
   fameGain?: number; // 本次高货带来的人气值（普通款为 0）
+  noEnergy?: boolean; // 活力不足（<1）未能拆袋
+  energyGain?: number; // 本次拆袋补充的活力值（大隐藏回血）
   fameTierUpTitle?: string; // 若本次涨人气触发人气档位晋升，填入新档位称号
   onShowcase?: boolean; // 是否作为高货摆上了镜头展示架（不占用垫纸格子）
   bonusAdded?: number; // 本次实际加拆了几袋进本单
