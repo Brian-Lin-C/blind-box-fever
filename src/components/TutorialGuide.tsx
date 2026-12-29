@@ -114,12 +114,15 @@ export const TutorialGuide: React.FC<{
   const bubbleStyle: MotionStyle = { left: bubbleLeft, top: topDockY, width: bubbleW };
   let fingerStyle: MotionStyle | null = null;
   if (hole && view.placement !== 'center') {
-    const overlapsBubbleX = hole.x + hole.width > bubbleLeft && hole.x < bubbleLeft + bubbleW;
-    const minTop = overlapsBubbleX ? bubbleBottom + 4 : 8;
-    fingerStyle = {
-      left: Math.max(8, Math.min(vw - 52, hole.x + hole.width - 42)),
-      top: Math.max(minTop, Math.min(vh - 54, hole.y - 18)),
-    };
+    // 手指放在目标区域的右下方：指尖点在右下角内侧约 (右-14px, 底-8px)，手掌主体延伸到按钮右下方外侧
+    // 不遮按钮标题文字、不遮公仔脸部，也和高高挂在上方的人气/提示气泡彻底错开
+    const tipX = hole.x + hole.width - pad - 14;
+    const tipY = hole.y + hole.height - pad - 8;
+    let fl = tipX - 20.5;
+    let ft = tipY - 6;
+    fl = Math.max(6, Math.min(vw - 54, fl));
+    ft = Math.max(bubbleBottom + 4, Math.min(vh - 54, ft));
+    fingerStyle = { left: Math.round(fl), top: Math.round(ft) };
   }
 
   return createPortal(
@@ -151,7 +154,7 @@ export const TutorialGuide: React.FC<{
       {fingerStyle && hole && view.placement !== 'center' && (
         <motion.div
           style={fingerStyle}
-          animate={{ y: [0, 10, 0], scale: [1, 0.92, 1] }}
+          animate={{ y: [0, 6, 0], scale: [1, 0.94, 1] }}
           transition={{ repeat: Infinity, duration: 1.1, ease: 'easeInOut' }}
           className="pointer-events-none absolute z-10 h-12 w-12 drop-shadow-[0_4px_6px_rgba(0,0,0,0.35)]"
         >
