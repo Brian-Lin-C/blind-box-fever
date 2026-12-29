@@ -99,6 +99,10 @@ export function incImgUrl(id: string): string {
   return toyImgUrl(id);
 }
 export function incBoxUrl(sid: SeriesId): string { return boxImgUrl(sid); }
+/** 小图标专用 256px 缩略图（垫纸/展示架/图鉴格子用，下载量与解码内存省约 2/3）；大图详情请用 incImgUrl 原图 */
+export function incThumbUrl(id: string): string {
+  return `${import.meta.env.BASE_URL}art/thumbs/${id}.webp`;
+}
 
 export function nextIncStarNeed(id: string, star: number): number {
   if (star >= 5) return 0;

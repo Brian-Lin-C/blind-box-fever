@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { BookOpen, Settings, Store, Sparkles, X, Palette } from 'lucide-react';
 import { TOY_MAP } from './game/data';
 
-import { INC_SERIES, INC_SERIES_MAP, INC_COLORS, incImgUrl, incBoxUrl, machineImg, fmtCN } from './inc/data';
+import { INC_SERIES, INC_SERIES_MAP, INC_COLORS, incThumbUrl, incBoxUrl, machineImg, fmtCN, MEME_ITEMS } from './inc/data';
 import {
   createIncState, loadIncState, saveIncState, spawnBag, pairSlots, autoPairOnce, findPairOnBoard,
   buyUpgrade, upgradeQuote, UPGRADE_DEFS, UPGRADE_MAX_LV, levelOf, unlockSeries, canUnlockSeries, branchCost, buyBranch,
@@ -43,6 +43,9 @@ interface FloatItem { id: number; text: string; color: string; x: number; y: num
 interface BannerItem { id: number; text: string; tone: 'gold' | 'green' | 'coral' }
 interface DragVisual { fromSlot: number; id: string; name: string; color: number; rarity: string; qIdx: number; x: number; y: number; hoverSlot: number | null }
 
+/** 已空闲预加载过的缩略图 URL 集合（全局只预载一次，不重复占用网络） */
+const thumbPreloadedSet = new Set<string>();
+
 export function App() {
   const [state, setState] = useState<IncState>(() => {
     const s = loadIncState();
@@ -55,6 +58,7 @@ export function App() {
   const commit = useCallback(() => {
     setState({ ...sRef.current, board: [...sRef.current.board], currentOrder: sRef.current.currentOrder ? { ...sRef.current.currentOrder } : null });
   }, []);
+  const lastPassiveFlushRef = useRef(0); // 被动数值（活力/店租/热度）的 UI 刷新节流时间戳
 
   const [offlineReport, setOfflineReport] = useState<{ seconds: number; gain: number } | null>(() => (window as unknown as { __offInit?: { seconds: number; gain: number } }).__offInit || null);
   const [buyMode, setBuyMode] = useState<1 | 10 | 'max'>(1);
@@ -429,6 +433,7 @@ export function App() {
       lastTickRef.current = nowPerf;
       const s = sRef.current;
       let dirty = false;
+      const ordRefBefore = s.currentOrder, bagsBefore = s.lifetimeBags, pairsBefore = s.pairCount, doneBefore = s.ordersDone;
 
       // 到点自动接下一单顾客（排单制：换人本身自动衔接）
       if (!s.currentOrder && nowMs >= s.orderCooldownUntil) {
@@ -530,15 +535,22 @@ export function App() {
         dirty = true;
       }
 
-      if (dirty) commit();
-
-      setDisplayCash((prev) => {
-        const target = sRef.current.cash;
-        if (Math.abs(target - prev) < Math.max(0.5, Math.abs(target) * 0.003)) return target;
-        return prev + (target - prev) * 0.4;
-      });
+      // 性能优化：主动操作（开袋/碰对/开单结单）立即刷新零延迟；纯被动数值（活力回复/店租/队列热度）节流到约 6Hz 刷新
+      const structuralChanged = s.currentOrder !== ordRefBefore || s.lifetimeBags !== bagsBefore || s.pairCount !== pairsBefore || s.ordersDone !== doneBefore;
+      if (structuralChanged || (dirty && nowPerf - lastPassiveFlushRef.current >= 160)) {
+        lastPassiveFlushRef.current = nowPerf;
+        commit();
+        setDisplayCash((prev) => {
+          const target = sRef.current.cash;
+          if (Math.abs(target - prev) < Math.max(0.5, Math.abs(target) * 0.003)) return target;
+          return prev + (target - prev) * 0.4;
+        });
+      }
     }, 50);
-    const uiTick = window.setInterval(() => forceTick((n) => n + 1), 300);
+    // 300ms UI 辅助 tick 仅在「引导进行中」或「拍铃倒计时进行中」才触发，纯挂机不再空转全树渲染
+    const uiTick = window.setInterval(() => {
+      if (!sRef.current.tutorialDone || (sRef.current.bellChainUntil || 0) > Date.now()) forceTick((n) => n + 1);
+    }, 300);
     return () => { window.clearInterval(timer); window.clearInterval(uiTick); };
   }, [commit, handleSpawnVisual, manualSpawnOne, playPairSuccess, showBanner]);
 
@@ -680,6 +692,41 @@ export function App() {
     window.addEventListener('beforeunload', onUnload);
     return () => { window.clearInterval(t); window.removeEventListener('beforeunload', onUnload); };
   }, []);
+
+  // 空闲预加载已解锁货盘与怪款的小图标缩略图（首屏完成后分批静默加载，不抢首屏带宽，拆到公仔时秒出不闪烁）
+  const unlockedKey = state.unlocked.join(',');
+  useEffect(() => {
+    let cancelled = false;
+    let intervalId: number | null = null;
+    const startTimer = window.setTimeout(() => {
+      const unlockedSet = new Set<string>(sRef.current.unlocked || ['forest']);
+      const urls: string[] = [];
+      for (const t of Object.values(TOY_MAP) as { id: string; series: string }[]) {
+        if (unlockedSet.has(t.series)) urls.push(incThumbUrl(t.id));
+      }
+      for (const m of MEME_ITEMS) urls.push(incThumbUrl(m.id));
+      const todo = urls.filter((u) => !thumbPreloadedSet.has(u));
+      if (!todo.length) return;
+      let idx = 0;
+      intervalId = window.setInterval(() => {
+        if (cancelled) return;
+        const batch = todo.slice(idx, idx + 8);
+        idx += 8;
+        for (const u of batch) {
+          thumbPreloadedSet.add(u);
+          const img = new Image();
+          img.decoding = 'async';
+          img.src = u;
+        }
+        if (idx >= todo.length && intervalId !== null) { window.clearInterval(intervalId); intervalId = null; }
+      }, 120);
+    }, 1000);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(startTimer);
+      if (intervalId !== null) window.clearInterval(intervalId);
+    };
+  }, [unlockedKey]);
 
   // 统计与派生
   const s = state;
@@ -879,7 +926,6 @@ export function App() {
                           {b && (
                             <motion.div
                               key={b.uid}
-                              layout
                               initial={{ scale: 0.35, y: -20, opacity: 0 }}
                               animate={isDraggingThis ? { scale: 0.92, opacity: 0.3 } : { scale: 1, y: 0, opacity: 1 }}
                               transition={{ type: 'spring', stiffness: 420, damping: 24 }}
@@ -901,7 +947,7 @@ export function App() {
                                 {b.rarity}
                               </span>
                               <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden pt-0.5">
-                                <img src={incImgUrl(b.id)} alt={b.name} draggable={false} className="max-h-full max-w-[88%] object-contain drop-shadow-sm" />
+                                <img src={incThumbUrl(b.id)} alt={b.name} draggable={false} className="max-h-full max-w-[88%] object-contain drop-shadow-sm" />
                               </div>
                               <div className="text-center text-[8px] font-black leading-tight" style={{ color: INC_COLORS[b.color].ink, opacity: 0.85 }}>
                                 {INC_COLORS[b.color].name}
@@ -918,14 +964,14 @@ export function App() {
                         {merges.map((m) => (
                           <React.Fragment key={m.id}>
                             <motion.img
-                              src={incImgUrl(m.idA)} alt=""
+                              src={incThumbUrl(m.idA)} alt=""
                               initial={{ left: `${m.xA}%`, top: `${m.yA}%`, scale: 1.02, opacity: 0 }}
                               animate={{ left: `${m.mx}%`, top: `${m.my}%`, scale: 0.45, opacity: [0, 1, 0] }}
                               transition={{ duration: 0.4, delay: m.delayMs / 1000, ease: 'easeInOut' }}
                               className="absolute h-14 w-14 -translate-x-1/2 -translate-y-1/2 object-contain drop-shadow-lg"
                             />
                             <motion.img
-                              src={incImgUrl(m.idB)} alt=""
+                              src={incThumbUrl(m.idB)} alt=""
                               initial={{ left: `${m.xB}%`, top: `${m.yB}%`, scale: 1.02, opacity: 0 }}
                               animate={{ left: `${m.mx}%`, top: `${m.my}%`, scale: 0.45, opacity: [0, 1, 0] }}
                               transition={{ duration: 0.4, delay: m.delayMs / 1000, ease: 'easeInOut' }}
@@ -933,7 +979,7 @@ export function App() {
                             />
                             {m.kind === 'triple' && m.idC && (
                               <motion.img
-                                src={incImgUrl(m.idC)} alt=""
+                                src={incThumbUrl(m.idC)} alt=""
                                 initial={{ left: `${m.xC}%`, top: `${m.yC}%`, scale: 1.02, opacity: 0 }}
                                 animate={{ left: `${m.mx}%`, top: `${m.my}%`, scale: 0.45, opacity: [0, 1, 0] }}
                                 transition={{ duration: 0.4, delay: m.delayMs / 1000, ease: 'easeInOut' }}
@@ -1024,7 +1070,7 @@ export function App() {
         title={`${p.name}（${p.rarity}）高货展示，点击看大图`}
         className={`relative flex h-full w-full flex-col items-center justify-center overflow-hidden rounded-md border ${p.rarity === 'SE' ? 'border-[#eab308] bg-[#fef9c3]' : p.rarity === 'SP' ? 'border-[#f472b6] bg-[#fce7f3]' : p.rarity === 'SR' ? 'border-[#c084fc] bg-[#f3e8ff]' : 'border-[#e879f9] bg-[#fdf4ff]'}`}
       >
-        <img src={incImgUrl(p.id)} alt={p.name} className={`${compact ? 'max-h-[75%]' : 'max-h-[80%]'} max-w-[88%] object-contain drop-shadow-sm`} loading="lazy" />
+        <img src={incThumbUrl(p.id)} alt={p.name} className={`${compact ? 'max-h-[75%]' : 'max-h-[80%]'} max-w-[88%] object-contain drop-shadow-sm`} decoding="async" />
         <span className={`rounded px-0.5 text-[7px] font-black leading-tight ${p.rarity === 'SE' ? 'bg-[#eab308] text-white' : p.rarity === 'SP' ? 'bg-[#ec4899] text-white' : p.rarity === 'SR' ? 'bg-[#a855f7] text-white' : 'bg-[#d946ef] text-white'}`}>
           {p.rarity === 'M' ? '怪' : p.rarity}
         </span>
@@ -1533,7 +1579,7 @@ export function App() {
                             <span className="text-[10px] font-black text-[#1d5c43]">📸 高货已发走（已转为展示人气）：</span>
                             {summary.showcaseIds.slice(0, 6).map((id, idx) => (
                               <span key={`${id}-${idx}`} className="flex h-7 w-7 items-center justify-center rounded-md border border-[#3b2a1e] bg-white/80">
-                                <img src={incImgUrl(id)} alt="" className="h-6 w-6 object-contain" />
+                                <img src={incThumbUrl(id)} alt="" className="h-6 w-6 object-contain" />
                               </span>
                             ))}
                             {summary.showcaseCount > 6 && <span className="text-[10px] font-black text-[#1d5c43]">+{summary.showcaseCount - 6}</span>}
@@ -1747,7 +1793,7 @@ export function App() {
                                       {(p.rarity === 'SE' || p.rarity === 'SP') && (
                                         <motion.span animate={{ opacity: [0.3, 0.8, 0.3] }} transition={{ repeat: Infinity, duration: 1.8 }} className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle,rgba(255,255,255,0.9)_0%,transparent_70%)]" />
                                       )}
-                                      <img src={incImgUrl(p.id)} alt={p.name} className="relative z-10 max-h-[80%] max-w-[90%] object-contain drop-shadow-sm" loading="lazy" />
+                                      <img src={incThumbUrl(p.id)} alt={p.name} className="relative z-10 max-h-[80%] max-w-[90%] object-contain drop-shadow-sm" decoding="async" />
                                       <span className={`relative z-10 rounded px-0.5 text-[7px] font-black leading-tight ${p.rarity === 'SE' ? 'bg-[#eab308] text-white' : p.rarity === 'SP' ? 'bg-[#ec4899] text-white' : p.rarity === 'SR' ? 'bg-[#a855f7] text-white' : 'bg-[#d946ef] text-white'}`}>
                                         {p.rarity === 'M' ? '怪' : p.rarity}
                                       </span>
@@ -1787,7 +1833,7 @@ export function App() {
                       className="absolute -translate-x-1/2 -translate-y-1/2"
                     >
                       <div className="flex h-16 w-16 items-center justify-center rounded-2xl border-2 border-[#eab308] bg-white/85 shadow-[0_0_24px_rgba(234,179,8,0.65)]">
-                        <img src={incImgUrl(f.itemId)} alt="" className="h-12 w-12 object-contain" />
+                        <img src={incThumbUrl(f.itemId)} alt="" className="h-12 w-12 object-contain" />
                       </div>
                     </motion.div>
                   ))}
@@ -1896,7 +1942,7 @@ export function App() {
                 const it = shelfGroup.items[i];
                 return it ? (
                   <button key={i} onClick={() => setInspectId(it.id)} className="sticker-tag flex h-12 items-center justify-center rounded-xl bg-[#f6efe3] hover:-translate-y-0.5 transition" title="点击查看大图（私藏展柜永久收租）">
-                    <img src={incImgUrl(it.id)} alt="" className="h-9 w-9 object-contain drop-shadow-sm" loading="lazy" />
+                    <img src={incThumbUrl(it.id)} alt="" className="h-9 w-9 object-contain drop-shadow-sm" decoding="async" />
                   </button>
                 ) : <div key={i} className="flex h-12 items-center justify-center rounded-xl border-2 border-dashed border-[#d6c3a3] text-[10px] text-[#b3a086]">空</div>;
               })}
@@ -1942,7 +1988,7 @@ export function App() {
         <div className="pointer-events-none fixed z-[160]" style={{ left: dragVisual.x - 52, top: dragVisual.y - 116, width: 104, height: 110 }}>
           <div className="toy-sticker-card flex h-full w-full flex-col justify-between overflow-hidden rounded-xl p-1 ring-4 ring-[#ffd84d]" style={{ background: INC_COLORS[dragVisual.color].bg, borderColor: INC_COLORS[dragVisual.color].border, boxShadow: '8px 14px 0 rgba(59,42,30,0.28)', transform: 'rotate(-5deg)' }}>
             <div className="flex flex-1 items-center justify-center p-1">
-              <img src={incImgUrl(dragVisual.id)} alt="" className="h-16 w-16 object-contain" draggable={false} />
+              <img src={incThumbUrl(dragVisual.id)} alt="" className="h-16 w-16 object-contain" draggable={false} />
             </div>
             <div className="text-center text-[10px] font-black" style={{ color: INC_COLORS[dragVisual.color].ink }}>
               {INC_COLORS[dragVisual.color].name}
