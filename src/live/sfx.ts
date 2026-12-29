@@ -110,6 +110,25 @@ export const liveSfx = {
       tone(f * 2.12, 0.075, 0.22, 'sine', 0.04);
     }
   },
+  // 碰后拍铃连携专属音效：先一声金属铃响，紧跟上行琶音；+6 进阶档更华丽，连续保持 +6 时音调逐级微升（streak 连携计数）
+  bellCombo(tier: number, streak = 0) {
+    const lift = Math.min(1.28, 1 + Math.min(6, Math.max(0, streak)) * 0.04); // 连携音调微升上限封顶防刺耳
+    if (tier >= 2) {
+      const base = 587.33 * lift; // D5 起步上行四音琶音
+      tone(base, 0, 0.32, 'sine', 0.13);
+      [1, 1.25, 1.5, 2].forEach((m, i) => {
+        tone(base * m, 0.05 + i * 0.04, 0.28, 'triangle', 0.11);
+        tone(base * m * 2, 0.05 + i * 0.04, 0.18, 'sine', 0.03);
+      });
+      noise(0.06, 0.2, 0.045, 7800, 1.2);
+    } else {
+      const base = 659.25 * lift; // E5 起步轻快双音「叮-咚！」
+      tone(base, 0, 0.26, 'sine', 0.12);
+      tone(base * 2, 0, 0.15, 'triangle', 0.04);
+      tone(base * 1.25, 0.065, 0.22, 'triangle', 0.11);
+      tone(base * 1.5, 0.12, 0.3, 'sine', 0.11);
+    }
+  },
   // 三连碰 / 连爆赏金爆发
   combo(streak = 3) {
     const base = pitchFor(streak);
