@@ -55,7 +55,7 @@ export function createIncState(): IncState {
     lastSavedAt: Date.now(),
     stats: { seCount: 0, spCount: 0, memeCount: 0, star5Count: 0 },
     tutorialDone: false,
-    settings: { soundOn: true, showHiddenModal: false },
+    settings: { soundOn: true, showHiddenModal: false, hapticsOn: true },
   };
   s.energy = maxEnergy(s); // 初始满桶
   s.lastEnergyAt = Date.now();

@@ -17,6 +17,7 @@ import {
   tryRhythmHit, tryBellEnergy, bellChainInfo, ensureBellChainForTutorial, rhythmGainPreview,
 } from './inc/engine';
 import type { IncState, SpawnResult, UpgradeKey, PairResult } from './inc/types';
+import { haptic } from './inc/haptics';
 import { liveSfx } from './live/sfx';
 import { DexModal } from './live/components/DexModal';
 import { TutorialGuide, type GuideStepView } from './components/TutorialGuide';
@@ -263,6 +264,12 @@ export function App() {
     const s = sRef.current;
     const res = pairSlots(s, a, b, comboRef.current, isAuto);
     if (res.ok) {
+      if (!isAuto) {
+        // 手动碰对震动：三连最重、连击次之、普通对子轻快一下；自动机械手不震
+        if (res.kind === 'triple') haptic(s, [24, 30, 34]);
+        else if (res.combo >= 3) haptic(s, [14, 20, 18]);
+        else haptic(s, 16);
+      }
       if (!isAuto && s.tutorialDone && !(s.milestonesClaimed || []).includes('tip_bell_chain')) {
         s.milestonesClaimed = [...(s.milestonesClaimed || []), 'tip_bell_chain'];
         showBanner('🔔 新连携：碰后 3 秒内拍铃回 +3（不延时），原窗内再碰一对才延时升 +6！', 'gold');
@@ -277,6 +284,7 @@ export function App() {
   const handleBuyUpgrade = useCallback((key: UpgradeKey, mode: 1 | 10 | 'max') => {
     const s = sRef.current;
     if (!buyUpgrade(s, key, mode)) return false;
+    haptic(s, 14);
     liveSfx.upgrade();
     const fid = Date.now() + Math.random();
     setUpFlash({ key, id: fid });
@@ -389,6 +397,13 @@ export function App() {
     liveSfx.unlockAudio();
     liveSfx.rip(Math.floor(Math.random() * 5));
     const res = spawnBag(s);
+    if (res.placed || res.onShowcase) {
+      // 仅手动拆袋震动：普通款极轻，SR/怪款中等，小隐藏双跳，大隐藏三拍重锤；自动拆袋机不震
+      if (res.rarity === 'SE') haptic(s, [38, 35, 65]);
+      else if (res.rarity === 'SP') haptic(s, [22, 24, 30]);
+      else if (res.rarity === 'SR' || res.isMeme) haptic(s, 22);
+      else haptic(s, 9);
+    }
     handleSpawnVisual(res);
     commit();
     return res.placed || !!res.onShowcase;
@@ -846,6 +861,7 @@ export function App() {
     const s = sRef.current;
     const be = tryBellEnergy(s, Date.now());
     if (be.ok && be.gain > 0) {
+      haptic(s, be.tier === 6 ? [18, 22, 28] : 18); // 拍铃回体力清脆震动，连携升档更有层次
       bellStreakRef.current = be.tier === 6 ? (bellStreakRef.current || 0) + 1 : 0;
       setBellGain({ gain: be.gain, tick: Date.now() });
       liveSfx.bellCombo(be.tier, bellStreakRef.current); // 连携专属琶音（内置金属铃基音）
@@ -855,6 +871,7 @@ export function App() {
       commit();
     } else {
       bellStreakRef.current = 0;
+      haptic(s, 6); // 空拍只给极轻指尖反馈
       liveSfx.bell(8, true);
       // 非连携窗口只敲铃响与卖萌，不白给体力
       const fun = ['叮——！黄条亮起再拍铃才有体力哦', '先碰一对，黄条亮了快拍铃！', '主播敲铃提醒：碰后拍铃回体力～'];
@@ -1241,7 +1258,7 @@ export function App() {
         </>
         )}
         <button onClick={startTutorial} className="sticker-btn-cream shrink-0 rounded-xl px-1.5 py-1.5 text-xs font-black lg:px-2.5 lg:py-2" title="打开 / 重看新手引导">{isDesktop ? '? 引导' : '?'}</button>
-          <button onClick={() => setSettingsOpen(true)} className="sticker-btn flex h-8 w-8 items-center justify-center rounded-xl lg:h-9 lg:w-9"><Settings className="h-4 w-4" /></button>
+          <button onClick={() => setSettingsOpen(true)} title="设置" data-settings-btn="true" className="sticker-btn flex h-8 w-8 items-center justify-center rounded-xl lg:h-9 lg:w-9"><Settings className="h-4 w-4" /></button>
         </div>
       </header>
 
@@ -2135,6 +2152,19 @@ export function App() {
               <div className="mt-4 space-y-2.5 text-xs font-black">
                 <button onClick={() => { sRef.current.settings.soundOn = !sRef.current.settings.soundOn; liveSfx.setMuted(!sRef.current.settings.soundOn); commit(); }} className="sticker-btn flex w-full items-center justify-between rounded-xl px-4 py-3">
                   <span>音效</span><span>{s.settings.soundOn ? '🔊 开' : '🔇 关'}</span>
+                </button>
+                <button
+                  data-haptics-toggle="true"
+                  onClick={() => {
+                    const next = sRef.current.settings.hapticsOn === false;
+                    sRef.current.settings.hapticsOn = next;
+                    if (next) { haptic(sRef.current, 15); liveSfx.click(); }
+                    commit();
+                  }}
+                  title="手动拆袋、碰对、拍铃时的轻震动（自动挂机不震）"
+                  className="sticker-btn flex w-full items-center justify-between rounded-xl px-4 py-3"
+                >
+                  <span>触感震动（拆/碰/拍铃）</span><span>{s.settings.hapticsOn !== false ? '📳 开' : '关'}</span>
                 </button>
                 <button onClick={() => { sRef.current.settings.showHiddenModal = !sRef.current.settings.showHiddenModal; commit(); }} className="sticker-btn flex w-full items-center justify-between rounded-xl px-4 py-3">
                   <span>出隐藏款弹全屏演出</span><span>{s.settings.showHiddenModal ? '开' : '关（推荐）'}</span>
