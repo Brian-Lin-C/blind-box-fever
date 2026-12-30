@@ -296,7 +296,7 @@ export function tryBellEnergy(s: IncState, now = Date.now()): { ok: boolean; gai
 
 // ================= 机械手自动拍铃（pairer Lv.5 解锁）：碰对后自动拍铃回 +3 普通桶 =================
 export const AUTO_BELL_UNLOCK_LV = 5;
-export const AUTO_BELL_COOLDOWN_MS = 3500; // 内置最短拍铃间隔：防双爪一次碰 2 对瞬间连回两波，回能上限约 +0.86/s
+export const AUTO_BELL_COOLDOWN_MS = 5000; // 内置最短拍铃间隔：双爪连碰最多每 5s 拍一次，理论回能上限 +0.6/s，给快充与手动连携留空间
 export const AUTO_BELL_GAIN = 3;
 
 /**
@@ -336,8 +336,8 @@ export function autoRate(s: IncState): number { return s.autoLv === 0 ? 0 : Math
 export function autoBagsPerAction(_s: IncState): number { return 1; }
 // 机械手质变节点：Lv.10 起双爪每次动作处理 2 步！
 export function mechanicalActionsPerTurn(s: IncState): number { return s.pairerLv >= 10 ? 2 : 1; }
-// 机械手碰对间隔：Lv1 4.0s/次，每级 x0.93，下限 1.3s（Lv16=1.35s，1～16 级每一级都实打实提速）
-export function pairerInterval(s: IncState): number { return s.pairerLv === 0 ? Infinity : Math.max(1.05, Math.round(4.0 * Math.pow(0.96, s.pairerLv - 1) * 100) / 100); }
+// 机械手碰对间隔：Lv1 4.6s/次，每级 ×0.98 平缓提速，下限 2.2s（双爪最密每步也 ≥1.1s，全程看得清动作与配对特效）
+export function pairerInterval(s: IncState): number { return s.pairerLv === 0 ? Infinity : Math.max(2.2, Math.round(4.6 * Math.pow(0.98, s.pairerLv - 1) * 100) / 100); }
 // 订单收入倍率（底金、配对提成、小费、散件折算共享）
 export function managerMult(s: IncState): number { return 1 + (s.managerLevel - 1) * 0.15; } // 主播每级全场收益+15%（稳健爬升）
 /** 常驻全店收益基础池：金主、电池、快充的确定性收益统一加在这里，订单各分项与店租同比例放大，收入结构永不崩坏 */
@@ -824,7 +824,7 @@ export function levelOf(s: IncState, key: UpgradeKey): number {
 }
 function singleCost(_s: IncState, key: UpgradeKey, lv: number): number {
   // 升级价格曲线变陡：前期 Lv1~3 依然轻松买得起，后期升级需要新货盘的资金支撑，不再 10 分钟全满
-  if (key === 'pairer') return lv === 0 ? 160 : Math.round(160 * Math.pow(1.58, lv));
+  if (key === 'pairer') return lv === 0 ? 160 : Math.round(160 * Math.pow(1.78, lv));
   if (key === 'auto') return lv === 0 ? 320 : Math.round(320 * Math.pow(1.58, lv));
   if (key === 'battery') return Math.round(150 * Math.pow(1.58, lv));
   if (key === 'recharge') return Math.round(180 * Math.pow(1.58, lv));
