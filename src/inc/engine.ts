@@ -825,7 +825,7 @@ export function levelOf(s: IncState, key: UpgradeKey): number {
 function singleCost(_s: IncState, key: UpgradeKey, lv: number): number {
   // 升级价格曲线变陡：前期 Lv1~3 依然轻松买得起，后期升级需要新货盘的资金支撑，不再 10 分钟全满
   if (key === 'pairer') return lv === 0 ? 160 : Math.round(160 * Math.pow(1.78, lv));
-  if (key === 'auto') return lv === 0 ? 320 : Math.round(320 * Math.pow(1.58, lv));
+  if (key === 'auto') return lv === 0 ? 320 : Math.round(320 * Math.pow(1.62, lv));
   if (key === 'battery') return Math.round(150 * Math.pow(1.58, lv));
   if (key === 'recharge') return Math.round(180 * Math.pow(1.58, lv));
   if (key === 'order') return Math.round(300 * Math.pow(1.45, lv));
@@ -845,7 +845,7 @@ export function critInfo(s: IncState): { rate: number; mult: number } {
 export function upgradeEffectInfo(s: IncState, key: UpgradeKey): { effect: string; nextUnlockText: string; highlight: boolean } {
   const lv = levelOf(s, key);
   if (key === 'auto') {
-    const eff = lv === 0 ? '解锁后自动拆袋（约 0.35 袋/秒）' : `拆袋速度 ${autoRate(s).toFixed(2)} 袋/秒（单袋耗 ${autoEnergyCost(s).toFixed(2)} 电）`;
+    const eff = lv === 0 ? '解锁后自动拆袋（约每 2.9s 拆 1 袋）' : `每 ${(1 / autoRate(s)).toFixed(1)}s 自动拆 1 袋 · 单袋耗 ${autoEnergyCost(s).toFixed(2)} 电`;
     if (lv < 6) return { effect: eff, nextUnlockText: `🎯 Lv.6 节能电机：自动能耗 -10%（还差 ${6 - lv} 级）`, highlight: true };
     if (lv < 10) return { effect: eff, nextUnlockText: `🎯 Lv.10 精密传动：自动能耗累计 -20%（还差 ${10 - lv} 级）`, highlight: true };
     return { effect: eff, nextUnlockText: lv >= UPGRADE_MAX_LV.auto ? '⚡ 已满级' : '⚡ 节能与精密传动已解锁，持续提速', highlight: false };
