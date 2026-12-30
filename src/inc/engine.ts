@@ -489,13 +489,17 @@ export function tickQueueHeat(s: IncState, dt: number): boolean {
 }
 
 // 主播晋升规则：主播经验制（买 1 次升级 = 5 经验，结 1 单 = 2 经验）——升级全满也可靠结单继续晋升，彻底杜绝死锁
-export function promotionXp(s: { totalUpgradesBought: number; ordersDone: number }): number {
-  return (s.totalUpgradesBought || 0) * 5 + (s.ordersDone || 0) * 2;
+export function promotionXp(s: { totalUpgradesBought: number; ordersDone: number; xpBonus?: number }): number {
+  return (s.totalUpgradesBought || 0) * 5 + (s.ordersDone || 0) * 2 + (s.xpBonus || 0);
+}
+/** 结单额外主播经验（在基础 +2/单 之外记入 xpBonus）：开更高级货盘、更大盘的单给更多经验，消除后期开大单与开小单经验一样的卡级墙 */
+export function orderBonusXp(baseBags: number, packPrice: number): number {
+  return Math.max(0, Math.round(2 + 0.5 * Math.max(0, baseBags) + 0.8 * Math.sqrt(Math.max(0, packPrice))));
 }
 export function upgradeCountForNextManagerLevel(managerLevel: number): number {
-  // 返回「从该等级晋升到下一级」所需累计主播经验阈值（兼容原导出函数名）
-  const table: Record<number, number> = { 1: 35, 2: 100, 3: 200, 4: 340, 5: 520, 6: 750, 7: 1030, 8: 1360, 9: 1730, 10: 2150, 11: 2630, 12: 3170, 13: 3780, 14: 4480 };
-  return table[managerLevel] ?? 4480;
+  // 返回「从该等级晋升到下一级」所需累计主播经验阈值：平滑缓增，约 2.5～3 小时纯在线可满级 Lv.15
+  const table: Record<number, number> = { 1: 50, 2: 130, 3: 245, 4: 370, 5: 600, 6: 900, 7: 1350, 8: 1900, 9: 2550, 10: 3350, 11: 4400, 12: 5200, 13: 6100, 14: 7300 };
+  return table[managerLevel] ?? 7300;
 }
 export function managerProgressToNext(s: IncState): { cur: number; need: number; totalNeed: number } {
   const totalNeed = upgradeCountForNextManagerLevel(s.managerLevel);
@@ -505,7 +509,7 @@ export function managerProgressToNext(s: IncState): { cur: number; need: number;
 }
 export function promotionCashGift(s: IncState, nextManagerLevel: number): number {
   const pMax = Math.max(...s.unlocked.map((id) => INC_SERIES_MAP[id]?.packPrice || 10));
-  return Math.round(pMax * (5 + nextManagerLevel * 2));
+  return Math.round(pMax * (12 + nextManagerLevel * 5)); // 晋升红包更实在：拿下来通常能再买 1～3 级升级
 }
 /** 检查并执行主播晋升（购买升级后或主循环调用），返回晋升事件列表 */
 export function checkManagerPromotions(s: IncState): { level: number; gift: number; unlockedNames: string[] }[] {
@@ -587,6 +591,7 @@ export function tryFinishOrder(s: IncState, now = Date.now()): OrderSummary | nu
   s.cash += total;
   s.totalEarned += total;
   s.ordersDone++;
+  s.xpBonus = (s.xpBonus || 0) + orderBonusXp(o.baseBags, o.packPrice); // 按本单档次与货盘包价额外加主播经验
   s.lastOrderSummary = {
     customerName: o.customerName, avatar: o.avatar, packLabel: o.packLabel,
     baseFee, bagFee, pairCash, tip, leftover, showcaseBonus, fameGained: o.fameGainedInOrder || 0, critMult,
@@ -1324,18 +1329,27 @@ export function armSmartStep(s: IncState, combo = 0): { type: 'pair'; res: PairR
 
 export interface MilestoneDef { id: string; title: string; reward: number; check: (s: IncState) => boolean; progress?: (s: IncState) => string }
 export const INC_MILESTONES: MilestoneDef[] = [
+  // 主线引导链：按「新手基础 → 新货盘授权 / 主播晋升 → 全货盘开齐 → 人气分店与主播满级」排序；老存档已领取的 id 不会重复发奖
   { id: 'm_order1', title: '完成第 1 单生意（结单发货）', reward: 40, check: (s) => s.ordersDone >= 1, progress: (s) => `${Math.min(1, s.ordersDone)}/1 单` },
   { id: 'm_pairer', title: '左栏购置「配对机械手」Lv.1', reward: 80, check: (s) => s.pairerLv >= 1, progress: (s) => (s.pairerLv >= 1 ? '已购置' : '点左栏 ¥160 购置') },
-  { id: 'm_mg2', title: '主播晋升 Lv.2（需主播经验 35）', reward: 150, check: (s) => s.managerLevel >= 2, progress: (s) => `主播经验 ${Math.min(35, Math.floor(promotionXp(s)))}/35` },
   { id: 'm_auto', title: '购置「自动拆袋机」Lv.1', reward: 150, check: (s) => s.autoLv >= 1, progress: (s) => (s.autoLv >= 1 ? '已购置' : '点左栏 ¥320 购置') },
-  { id: 'm_bat5', title: '电池扩容升 Lv.5（省电：每袋 2→1.85 活力，全店收益+8%）', reward: 200, check: (s) => (s.batteryLv || 0) >= 5, progress: (s) => `电池 Lv.${s.batteryLv || 0}/5` },
-  { id: 'm_pairer3', title: '机械手升 Lv.3 解锁「智能摆阵」', reward: 260, check: (s) => s.pairerLv >= 3, progress: (s) => `机械手 Lv.${s.pairerLv}/3` },
-  { id: 'm_pairer5', title: '机械手升 Lv.5 解锁「自动拍铃」', reward: 380, check: (s) => s.pairerLv >= AUTO_BELL_UNLOCK_LV, progress: (s) => `机械手 Lv.${s.pairerLv}/5` },
+  { id: 'm_mg2', title: `主播晋升 Lv.2（需主播经验 ${upgradeCountForNextManagerLevel(1)}）`, reward: 150, check: (s) => s.managerLevel >= 2, progress: (s) => `主播经验 ${Math.min(upgradeCountForNextManagerLevel(1), Math.floor(promotionXp(s)))}/${upgradeCountForNextManagerLevel(1)}` },
   { id: 'm_ocean', title: '授权解锁「深海果冻」新货盘', reward: 500, check: (s) => s.unlocked.includes('ocean'), progress: (s) => `授权金 ¥${fmtCN(Math.min(s.cash, INC_SERIES_MAP.ocean.unlockCost))}/${fmtCN(INC_SERIES_MAP.ocean.unlockCost)}` },
-  { id: 'm_mg3', title: '主播晋升 Lv.3（需主播经验 100）', reward: 800, check: (s) => s.managerLevel >= 3, progress: (s) => `主播经验 ${Math.min(100, Math.floor(promotionXp(s)))}/100` },
-  { id: 'm_fame_2', title: '人气值达到 650（淘汰 6 袋小单）', reward: 800, check: (s) => (s.fame || 0) >= 650, progress: (s) => `人气 ${Math.floor(s.fame || 0)}/650` },
+  { id: 'm_pairer3', title: '机械手升 Lv.3 解锁「智能摆阵」', reward: 260, check: (s) => s.pairerLv >= 3, progress: (s) => `机械手 Lv.${s.pairerLv}/3` },
+  { id: 'm_mg3', title: `主播晋升 Lv.3（需主播经验 ${upgradeCountForNextManagerLevel(2)}）`, reward: 800, check: (s) => s.managerLevel >= 3, progress: (s) => `主播经验 ${Math.min(upgradeCountForNextManagerLevel(2), Math.floor(promotionXp(s)))}/${upgradeCountForNextManagerLevel(2)}` },
+  { id: 'm_sweet', title: '授权解锁「甜心烘焙坊」新货盘', reward: 2000, check: (s) => s.unlocked.includes('sweet'), progress: (s) => `授权金 ¥${fmtCN(Math.min(s.cash, INC_SERIES_MAP.sweet.unlockCost))}/${fmtCN(INC_SERIES_MAP.sweet.unlockCost)}` },
+  { id: 'm_bat5', title: '电池扩容升 Lv.5（省电扩桶加收益）', reward: 200, check: (s) => (s.batteryLv || 0) >= 5, progress: (s) => `电池 Lv.${s.batteryLv || 0}/5` },
+  { id: 'm_pairer5', title: '机械手升 Lv.5 解锁「自动拍铃」', reward: 380, check: (s) => s.pairerLv >= AUTO_BELL_UNLOCK_LV, progress: (s) => `机械手 Lv.${s.pairerLv}/5` },
   { id: 'm_mg5', title: '晋升主播 Lv.5（全场收益加成）', reward: 3000, check: (s) => s.managerLevel >= 5, progress: (s) => `主播 Lv.${s.managerLevel}/5` },
+  { id: 'm_magma', title: '授权解锁「暗黑机甲」新货盘', reward: 8000, check: (s) => s.unlocked.includes('magma'), progress: (s) => `授权金 ¥${fmtCN(Math.min(s.cash, INC_SERIES_MAP.magma.unlockCost))}/${fmtCN(INC_SERIES_MAP.magma.unlockCost)}` },
+  { id: 'm_mg6', title: '主播晋升 Lv.6（全店收益再 +15%）', reward: 12000, check: (s) => s.managerLevel >= 6, progress: (s) => `主播 Lv.${s.managerLevel}/6` },
+  { id: 'm_astral', title: '授权解锁「星界神话」新货盘', reward: 30000, check: (s) => s.unlocked.includes('astral'), progress: (s) => `授权金 ¥${fmtCN(Math.min(s.cash, INC_SERIES_MAP.astral.unlockCost))}/${fmtCN(INC_SERIES_MAP.astral.unlockCost)}` },
+  { id: 'm_mg8', title: '主播晋升 Lv.8（资深带货主播）', reward: 60000, check: (s) => s.managerLevel >= 8, progress: (s) => `主播 Lv.${s.managerLevel}/8` },
+  { id: 'm_cyber', title: '授权解锁「赛博霓虹」集齐 6 大货盘', reward: 150000, check: (s) => s.unlocked.includes('cyber'), progress: (s) => `授权金 ¥${fmtCN(Math.min(s.cash, INC_SERIES_MAP.cyber.unlockCost))}/${fmtCN(INC_SERIES_MAP.cyber.unlockCost)}` },
+  { id: 'm_mg10', title: '主播晋升 Lv.10（人气名主播）', reward: 200000, check: (s) => s.managerLevel >= 10, progress: (s) => `主播 Lv.${s.managerLevel}/10` },
+  { id: 'm_fame_2', title: '人气值达到 650（淘汰 6 袋小单）', reward: 800, check: (s) => (s.fame || 0) >= 650, progress: (s) => `人气 ${Math.floor(s.fame || 0)}/650` },
   { id: 'm_branch1', title: '开出第 1 家连锁分店（全店收益 +20%）', reward: 20000, check: (s) => s.branches >= 1, progress: (s) => `${s.branches}/1` },
+  { id: 'm_mg15', title: '主播晋升满级 Lv.15（传奇主播毕业）', reward: 500000, check: (s) => s.managerLevel >= 15, progress: (s) => `主播 Lv.${s.managerLevel}/15` },
 ];
 
 export function checkMilestones(s: IncState): MilestoneDef[] {
@@ -1373,5 +1387,10 @@ export function applyOffline(s: IncState): { seconds: number; gain: number } | n
   s.lastSavedAt = now;
   s.energy = Math.max(s.energy, maxEnergy(s));
   s.lastEnergyAt = now;
+  // 离线主播经验补偿：离线不只给钱，按离线有效时长（沿用 8 小时上限）折算一份基础主播经验，让放置玩家主播也不停滞
+  const pMaxOff = Math.max(...s.unlocked.map((id) => INC_SERIES_MAP[id]?.packPrice || 10));
+  const perOrderXpOff = 2 + orderBonusXp(17, pMaxOff);
+  s.xpBonus = (s.xpBonus || 0) + Math.round((capped / 60) * perOrderXpOff * 0.15);
+  checkManagerPromotions(s); // 离线经验足够晋升时直接一并晋升并发放礼金
   return { seconds: capped, gain };
 }

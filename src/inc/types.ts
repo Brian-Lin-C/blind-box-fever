@@ -110,8 +110,9 @@ export interface IncState {
   branches: number;
   seriesId: SeriesId;
   preferSeriesId: SeriesId | 'all'; // 'all' = 顾客从已解锁系列中随机点单；否则指定只接某系列顾客
-  managerLevel: number; // 主播等级（靠主播经验晋升：买升级+5经验、结单+2经验，解锁新升级与收益加成）
+  managerLevel: number; // 主播等级（靠主播经验晋升：买升级+5经验、结单基础+2经验、结单按货盘档次额外加经验、离线折算经验）
   totalUpgradesBought: number; // 累计购买升级次数（每次+5主播经验）
+  xpBonus?: number; // 结单档次额外经验与离线折算经验的累加池（老存档默认 0，读档不跳变）
   lastRhythmAt?: number; // 上次喊麦整活回能时间戳（防过快连点冷却）
   bellChainTier?: number; // 碰后拍铃连携当前档位：1=拍铃回+3体力，2=拍铃回+6体力（+6封顶）
   bellChainReady?: boolean; // true=本拍铃窗尚未拍铃可拍；false=本窗已拍过铃（拍铃不延时，须在原窗内再碰才延时升档）
