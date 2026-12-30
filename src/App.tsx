@@ -14,7 +14,7 @@ import {
   upgradeEffectInfo, checkManagerPromotions, makeOrderFromPreview, managerMult, tickQueueHeat, managerProgressToNext, upgradeCountForNextManagerLevel,
   fameProgress, fameTierInfo, FAME_PER_RARITY,
   maxEnergy, energyRegenPerSec, energyReserveForMachine, regenEnergy, seEnergyRecover, energyCostPerBag, stateYieldMult,
-  tryRhythmHit, tryBellEnergy, bellChainInfo, ensureBellChainForTutorial, rhythmGainPreview,
+  tryRhythmHit, tryBellEnergy, tryArmAutoBell, bellChainInfo, ensureBellChainForTutorial, rhythmGainPreview,
 } from './inc/engine';
 import type { IncState, SpawnResult, UpgradeKey, PairResult } from './inc/types';
 import { haptic } from './inc/haptics';
@@ -518,6 +518,13 @@ export function App() {
               acted = true;
               if (step.type === 'pair') {
                 playPairSuccess(step.res, true);
+                // Lv.5 解锁自动拍铃：机械手碰对后自动拍铃回 +3 普通桶（不动玩家黄绿条窗口，满桶不拍，不震手机）
+                const ab = tryArmAutoBell(s, nowMs);
+                if (ab.ok && ab.gain > 0) {
+                  triggerBellRing(false);
+                  liveSfx.bell(7, true);
+                  pushFloat(`🔔 自动拍铃 +${ab.gain}⚡`, '#166b46', 50 + (Math.random() * 12 - 6), 14, false);
+                }
               } else {
                 liveSfx.click();
                 pushFloat('🦾 机械手摆阵凑三连！', '#7c3aed', 50, 24, true);
@@ -582,7 +589,7 @@ export function App() {
       if (!modalOpenRef.current && (!sRef.current.tutorialDone || (sRef.current.bellChainUntil || 0) > Date.now())) forceTick((n) => n + 1);
     }, 300);
     return () => { window.clearInterval(timer); window.clearInterval(uiTick); };
-  }, [commit, handleSpawnVisual, manualSpawnOne, playPairSuccess, showBanner]);
+  }, [commit, handleSpawnVisual, manualSpawnOne, playPairSuccess, pushFloat, showBanner, triggerBellRing]);
 
   // 拖拽 / 点选配对 pointer 监听
   useEffect(() => {
@@ -2196,7 +2203,7 @@ export function App() {
               <p className="mt-3">1️⃣ <b>钱是怎么赚的？（一眼看懂）</b>：顾客买套餐点系列（如「拍 1 拆 8」森林货盘），你拆袋、碰对，直到<b>待拆袋清零且桌上没有同底色对子</b>就自动打包发货收钱！每单收入 = <b>套餐底金</b>（袋数 × 袋价）+ <b>碰对提成</b> + <b>人气小费</b>，小票上的「本单预计收入」会实时跳动上涨。</p>
               <p className="mt-2">2️⃣ <b>隐藏款 / 高货有什么用？（涨人气 + 大隐藏回血！）</b>：SR、离谱款、小隐藏、大隐藏拆出来会<b>自动摆上镜头展示架</b>给观众看（不占对碰位置），观众围观直接涨<b>人气值</b>：<b>小隐藏 +32、大隐藏 +180</b>（SR +3、怪款 +2）；<b>大隐藏还会直接回一大口活力</b>（把活力效率往上拉，活力越满状态效率越高）！</p>
               <p className="mt-2">🔋 <b>活力值核心经济（状态越好越赚钱！）</b>：每拆 1 袋耗活力（初始 2 点，电池升级省电）。<b>活力决定状态效率</b>（作用于每袋出货金与碰对提成，绝不卡死拆袋）：空电 50%、半桶 75%、满桶 100%、超充最高 150%！<b>🔋 电池扩容</b>（每级全店收益 +1.6% 且扩桶省电、大隐藏多回血）、<b>⚡ 极速快充</b>（每级全店收益 +1.4% 且回能更快）、<b>🍀 欧气品控</b>（大隐藏狂掉、回血与人气一起飞）三线联动养活力！</p>
-              <p className="mt-2">🔔 <b>碰后拍铃连携（手动操作回体力，不用干等！）</b>：手动碰一对后铃亮 <b>3 秒</b>，铃亮<b>黄条</b>快拍铃：<b>回 +3 体力</b>（<b>拍铃不延时</b>，同一窗只能拍一次）；拍后<b>变绿条</b>，若仍在原 3 秒窗内<b>再手动碰一对</b>就会<b>重新延时 3 秒</b>且下一拍升为 <b>+6 体力</b>！口诀：<b>黄条快拍，绿条再碰</b>。一旦拖过窗口期没再碰就断链，重新从 +3 起步。机械手自动碰不触发。</p>
+              <p className="mt-2">🔔 <b>碰后拍铃连携（手动操作回体力，不用干等！）</b>：手动碰一对后铃亮 <b>3 秒</b>，铃亮<b>黄条</b>快拍铃：<b>回 +3 体力</b>（<b>拍铃不延时</b>，同一窗只能拍一次）；拍后<b>变绿条</b>，若仍在原 3 秒窗内<b>再手动碰一对</b>就会<b>重新延时 3 秒</b>且下一拍升为 <b>+6 体力</b>！口诀：<b>黄条快拍，绿条再碰</b>。一旦拖过窗口期没再碰就断链，重新从 +3 起步。手动碰对才会点亮黄绿条连携窗；机械手碰不占用此窗，但<b>机械手升至 Lv.5 解锁「自动拍铃」</b>：机械手每次碰对后自动拍铃回 +3 体力（内置冷却、满桶不拍，不影响你手动拍铃冲 +6）！</p>
               <p className="mt-2">3️⃣ <b>人气值管什么？（单量 + 单质量！）</b>：人气升到新档位会实实在在改变后面的订单——<b>单量</b>：排队顾客从 3 人涨到 6 人、交接速度加快、每单加购袋上限变高；<b>单的质量</b>：逐步解锁 <b>17 袋加量 → 淘汰 6 袋小穷单 → 30 袋豪单 → 45 袋端箱</b>，而且每升一档都直接加<b>平台订单分成倍率</b>（顶栏人气条「分成 ×N」），人气越高每单越值钱！看小票上方「🔥 人气条」就知道下一档解锁什么。</p>
               <p className="mt-2">4️⃣ <b>核心循环：碰一对，加拆 1 袋！</b>只有<b>同衬卡底色</b>的两只才能碰（拖一起或点两只），碰一对立刻<b>加拆 1 袋</b>回队列；拆中客人许愿色也 <b>+1 袋</b>、桌面碰光「清台」<b>+3 袋</b>（都受每单「加袋上限」封顶，人气越高上限越宽）。</p>
               <p className="mt-2">5️⃣ <b>牌型与放置</b>：同底色同款公仔提成 <b>×1.6</b>；横/竖/斜连续 3 格同底色触发<b>三连大满贯</b>（一次消 3 只、<b>加拆 2 袋</b>、高倍提成还加小费）。买「配对机械手」自动碰对，买「自动拆袋机」自动拆袋，轻松挂机！</p>

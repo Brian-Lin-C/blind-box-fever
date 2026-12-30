@@ -294,6 +294,28 @@ export function tryBellEnergy(s: IncState, now = Date.now()): { ok: boolean; gai
   return { ok: true, gain: Math.round((s.energy - before) * 100) / 100, tier: gain };
 }
 
+// ================= 机械手自动拍铃（pairer Lv.5 解锁）：碰对后自动拍铃回 +3 普通桶 =================
+export const AUTO_BELL_UNLOCK_LV = 5;
+export const AUTO_BELL_COOLDOWN_MS = 3500; // 内置最短拍铃间隔：防双爪一次碰 2 对瞬间连回两波，回能上限约 +0.86/s
+export const AUTO_BELL_GAIN = 3;
+
+/**
+ * 机械手自动拍铃：仅在 pairerLv ≥ 5、冷却已结束、且活力未充满（满桶不空拍不耗冷却）时触发。
+ * 只回普通桶（不灌超充），完全不读写 bellChain* 字段——不抢占也不改写玩家的手动黄绿条连携窗口。
+ */
+export function tryArmAutoBell(s: IncState, now = Date.now()): { ok: boolean; gain: number } {
+  if ((s.pairerLv || 0) < AUTO_BELL_UNLOCK_LV) return { ok: false, gain: 0 };
+  if (now - (s.lastAutoBellAt || 0) < AUTO_BELL_COOLDOWN_MS) return { ok: false, gain: 0 };
+  regenEnergy(s, now);
+  const cap = maxEnergy(s);
+  if (s.energy >= cap - 0.05) return { ok: false, gain: 0 }; // 满桶不空拍、不更新冷却
+  const before = s.energy;
+  s.energy = Math.round(Math.min(cap, s.energy + AUTO_BELL_GAIN) * 100) / 100;
+  s.lastEnergyAt = now;
+  s.lastAutoBellAt = now;
+  return { ok: true, gain: Math.round((s.energy - before) * 100) / 100 };
+}
+
 /** 新手引导拍铃练习专用：若当前铃未处于可拍状态则点亮一个满 3 秒 +3 练习窗，保证新手不因手慢错过窗口而卡死引导 */
 export function ensureBellChainForTutorial(s: IncState, now = Date.now()): void {
   if (!bellChainInfo(s, now).ready) {
@@ -829,10 +851,12 @@ export function upgradeEffectInfo(s: IncState, key: UpgradeKey): { effect: strin
     return { effect: eff, nextUnlockText: lv >= UPGRADE_MAX_LV.auto ? '⚡ 已满级' : '⚡ 节能与精密传动已解锁，持续提速', highlight: false };
   }
   if (key === 'pairer') {
-    const eff = lv === 0 ? '解锁自动碰对，机械手提成倍率可累积' : `每 ${pairerInterval(s).toFixed(2)}s 碰 ${mechanicalActionsPerTurn(s)} 步 · 提成 ×${Math.pow(1.065, lv).toFixed(2)}`;
+    const bellTag = lv >= AUTO_BELL_UNLOCK_LV ? ' · 自动拍铃+3⚡' : '';
+    const eff = lv === 0 ? '解锁自动碰对，机械手提成倍率可累积' : `每 ${pairerInterval(s).toFixed(2)}s 碰 ${mechanicalActionsPerTurn(s)} 步 · 提成 ×${Math.pow(1.065, lv).toFixed(2)}${bellTag}`;
     if (lv < 3) return { effect: eff, nextUnlockText: `🎯 Lv.3 智能摆阵：自动挪公仔凑三连！（还差 ${3 - lv} 级）`, highlight: true };
+    if (lv < AUTO_BELL_UNLOCK_LV) return { effect: eff, nextUnlockText: `🎯 Lv.${AUTO_BELL_UNLOCK_LV} 自动拍铃：机械手碰对后自动拍铃回体力！（还差 ${AUTO_BELL_UNLOCK_LV - lv} 级）`, highlight: true };
     if (lv < 10) return { effect: eff, nextUnlockText: `🎯 Lv.10 双爪齐碰：一次处理 2 步（还差 ${10 - lv} 级）`, highlight: true };
-    return { effect: eff, nextUnlockText: lv >= UPGRADE_MAX_LV.pairer ? '⚡ 已满级' : '⚡ 每级提成独立 ×1.065，继续提速', highlight: false };
+    return { effect: eff, nextUnlockText: lv >= UPGRADE_MAX_LV.pairer ? '⚡ 已满级' : '⚡ 自动拍铃已解锁 · 每级提成独立 ×1.065 继续提速', highlight: false };
   }
   if (key === 'battery') {
     const eff = `全店收益 +${(lv * 2.2).toFixed(1)}% · 桶容 ${maxEnergy(s)} · 单袋省电 · 回血提升`;
@@ -1306,6 +1330,7 @@ export const INC_MILESTONES: MilestoneDef[] = [
   { id: 'm_auto', title: '购置「自动拆袋机」Lv.1', reward: 150, check: (s) => s.autoLv >= 1, progress: (s) => (s.autoLv >= 1 ? '已购置' : '点左栏 ¥320 购置') },
   { id: 'm_bat5', title: '电池扩容升 Lv.5（省电：每袋 2→1.85 活力，全店收益+8%）', reward: 200, check: (s) => (s.batteryLv || 0) >= 5, progress: (s) => `电池 Lv.${s.batteryLv || 0}/5` },
   { id: 'm_pairer3', title: '机械手升 Lv.3 解锁「智能摆阵」', reward: 260, check: (s) => s.pairerLv >= 3, progress: (s) => `机械手 Lv.${s.pairerLv}/3` },
+  { id: 'm_pairer5', title: '机械手升 Lv.5 解锁「自动拍铃」', reward: 380, check: (s) => s.pairerLv >= AUTO_BELL_UNLOCK_LV, progress: (s) => `机械手 Lv.${s.pairerLv}/5` },
   { id: 'm_ocean', title: '授权解锁「深海果冻」新货盘', reward: 500, check: (s) => s.unlocked.includes('ocean'), progress: (s) => `授权金 ¥${fmtCN(Math.min(s.cash, INC_SERIES_MAP.ocean.unlockCost))}/${fmtCN(INC_SERIES_MAP.ocean.unlockCost)}` },
   { id: 'm_mg3', title: '主播晋升 Lv.3（需主播经验 100）', reward: 800, check: (s) => s.managerLevel >= 3, progress: (s) => `主播经验 ${Math.min(100, Math.floor(promotionXp(s)))}/100` },
   { id: 'm_fame_2', title: '人气值达到 650（淘汰 6 袋小单）', reward: 800, check: (s) => (s.fame || 0) >= 650, progress: (s) => `人气 ${Math.floor(s.fame || 0)}/650` },

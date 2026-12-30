@@ -117,6 +117,7 @@ export interface IncState {
   bellChainReady?: boolean; // true=本拍铃窗尚未拍铃可拍；false=本窗已拍过铃（拍铃不延时，须在原窗内再碰才延时升档）
   bellChainUntil?: number; // 拍铃窗口截止时间戳（ms）：仅由「手动碰对」刷新设定，拍铃绝不修改它（拍铃不延时）！
   bellChainLastGainAt?: number; // 最近一次连携拍铃成功时间戳（供引导判断玩家已实操拍中）
+  lastAutoBellAt?: number; // 最近一次机械手自动拍铃时间戳（内置冷却用，随存档持久化）
   unlocked: SeriesId[];
   toys: Record<string, ToyRecord>;
   decorOwned: string[];
